@@ -1,0 +1,492 @@
+import * as THREE from 'three';
+import { Engine } from './engine/Engine.js';
+import { Input } from './engine/Input.js';
+import { ParticlePool } from './engine/ParticlePool.js';
+import { Physics } from './physics/Physics.js';
+import { AssetManager } from './assets/AssetManager.js';
+import { World } from './maps/World.js';
+import { MAPS, mapById } from './maps/index.js';
+import { Character } from './character/Character.js';
+import { BOT_NAMES, HEROES, heroById, pickBot } from './character/roster.js';
+import { ITEMS, itemById } from './character/Wardrobe.js';
+import { FollowCamera } from './camera/FollowCamera.js';
+import { Lobby } from './lobby/Lobby.js';
+import { Plaza, PLAZA_HEIGHT, PLAZA_LOOK } from './lobby/Plaza.js';
+import { Snapshots } from './lobby/Snapshots.js';
+import { RaceManager } from './race/RaceManager.js';
+import { SKILL } from './ai/BotDriver.js';
+import { AudioManager } from './audio/AudioManager.js';
+import { Storage } from './backend/Storage.js';
+import { UI } from './ui/UI.js';
+import { Hub } from './ui/Hub.js';
+import { formatTime } from './ui/dom.js';
+import { CALENDAR, EVENT, EXCHANGE, board, featured, reward, seasonName, tier } from './progress/Live.js';
+
+const canvas = document.getElementById('view'), sheet = document.getElementById('sheet');
+const LANES = [3, 4, 2, 5, 1, 6, 0, 7]; // pemain di tengah, bot mengisi ke samping
+const mapPhoto = (map) => { const url = new URL(`assets/maps/${map.id}.jpg`, document.baseURI).href; return globalThis.RUNIVERSE_URLS?.[url] ?? url; };
+
+async function boot() {
+  const storage = new Storage(), { settings } = storage;
+  const audio = new AudioManager();
+  audio.setMuted(settings.muted);
+  let game = null;
+  const call = (name) => (...args) => game?.[name](...args);
+  const act = (...names) => Object.fromEntries(names.map((name) => [name, call(name)]));
+  const ui = new UI({
+    ...act('home', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
+    setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
+  }, settings);
+  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
+  hub.onName = call('rename');
+  ui.show('loading');
+
+  const engine = new Engine(canvas);
+  const assets = new AssetManager();
+  let map = mapById(settings.map), world = null, physics = null;
+  await Promise.all([
+    Physics.ready(),
+    assets.loadAll(['moves', 'dust', 'grass', ...HEROES.map((h) => h.id), ...map.assets], (p) => ui.progress(p)),
+    Promise.all([document.fonts?.load('italic 800 40px Kanit'), document.fonts?.load('700 20px Kanit')]).catch(() => {}),
+  ]);
+
+  const particles = new ParticlePool(assets, engine.scene, 110);
+  const ear = new THREE.Vector3();
+  const near = (p, reach = 26) => ear.distanceTo(p) < reach;
+  const camera = new FollowCamera(engine.camera, null);
+  const input = new Input(canvas, ui.touch);
+  const lobby = new Lobby(engine.scene, assets);
+  const plaza = new Plaza(engine.scene, assets);
+  const photos = new Snapshots(engine.renderer, assets);
+  plaza.light(engine.renderer);
+
+  /** Setiap arena punya dunia fisika sendiri; arena lama dibuang sebelum yang baru dipasang. */
+  const openMap = async (next) => {
+    await assets.loadAll(next.assets);
+    world?.dispose();
+    map = next;
+    physics = new Physics();
+    world = new World({
+      scene: engine.scene, physics, assets, map,
+      emit: (type, position) => {
+        if (!near(position)) return;
+        if (type === 'crack') { audio.play('break', { volume: 0.4 }); particles.burst(position, 8, { size: 1.6 }); }
+        if (type === 'box') particles.burst(position, 9, { lift: 4, size: 1.3 });
+      },
+    });
+    camera.physics = physics;
+    race.world = world;
+    engine.setSun(world.environment.sun);
+    world.environment.light(engine.renderer);
+    engine.fx.look(map);
+    const open = plaza.group.visible;
+    plaza.group.visible = false;
+    lobby.setPreview(engine.renderer, engine.scene, world);
+    plaza.group.visible = open;
+  };
+
+  const race = new RaceManager({
+    events: {
+      count: (n) => { ui.flash(String(n), 'gold'); audio.chime(440, 0.35, 0.3); },
+      go: () => { input.enabled = true; ui.flash('Mulai!', 'gold'); audio.chime(880, 0.9, 0.35); },
+      hint: (text) => ui.hint(text),
+      box: () => { game.boxes++; audio.play('coin', { volume: 0.6, rate: 1.2 }); },
+      closing: (name, seconds) => ui.flash(`${name} finis! Sisa ${seconds} detik`, 'small'),
+      fall: (r) => { camera.snap(r.character.position, r.safe.yaw); ui.fade(); ui.flash('Jatuh!', 'small'); audio.play('fall'); },
+      checkpoint: (n, of, at) => {
+        ui.flash(`Checkpoint ${n}/${of}`, 'small gold'); audio.play('coin', { volume: 0.8 });
+        for (const flag of at.flags) { flag.scale.setScalar(1.25); particles.burst(flag.position, 8, { lift: 7, size: 1.4 }); }
+      },
+      finish: (r, order) => {
+        input.enabled = false; input.reset(); input.releasePointer();
+        const place = order.indexOf(r) + 1;
+        const won = storage.finishRace({ map: map.id, place, runners: order.length, time: r.time, falls: r.falls, boxes: game.boxes, double: featured(MAPS) === map, ranked: game.mode === 'ranked' });
+        game.scored = true;
+        ui.flash(r.retired ? 'Waktu habis!' : place === 1 && order.length > 1 ? 'Juara!' : 'Finis!', 'gold');
+        if (!r.retired) {
+          [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => audio.chime(f, 0.9, 0.3), i * 130));
+          particles.burst(r.character.position, 24, { lift: 9, speed: 6, size: 1.6 });
+        }
+        const rival = game.target, beat = rival && !r.retired && r.time < rival.time;
+        game.note = [won.points !== null && `${won.points >= 0 ? '+' : ''}${won.points} poin peringkat (${storage.ranked.points}).`, rival && (beat ? `Kamu mengalahkan waktu ${rival.name}!` : `Waktu ${rival.name} ${formatTime(rival.time)} belum terkejar.`), `+${won.coins} koin, +${won.xp} XP.`, won.level && `Naik ke level ${won.level}! Bonus ${won.bonus} koin dan ${won.gems} permata.`, won.record && 'Rekor waktu baru!'].filter(Boolean).join(' ');
+        game.resultAt = clock + 1.9;
+      },
+    },
+  });
+
+  await openMap(map);
+  let clock = 0, characters = [], resultTick = 0;
+  const playerLook = () => { const h = heroById(settings.hero); return { lane: LANES[0], name: settings.name, hero: h.id, bot: false, color: '#ffc94d', tint: null, worn: storage.wardrobe.worn }; };
+  const clearRace = () => { race.stop(); for (const c of characters) c.dispose(); characters = []; };
+
+  game = {
+    place: 'menu', mode: 'custom', slideAt: 0, roster: [], readyLanes: new Set(), timers: [],
+
+    menu() { this._leave(); this.place = 'menu'; this._plaza(); ui.show('menu'); },
+
+    /** Lobi utama pemain. */
+    home() {
+      audio.unlock();
+      this._leave();
+      this.place = 'home'; this.from = 'home';
+      this._plaza();
+      plaza.face(false);
+      const hero = heroById(settings.hero), heroPhoto = (id) => photos.hero(id), points = storage.ranked.points, { daily } = storage.quests;
+      hub.home({ name: settings.name, photo: heroPhoto(hero.id), level: storage.level, purse: storage, quests: daily, board: this._board(), ranked: { points, tier: tier(points).name }, heroPhoto, badges: this._badges() });
+      this.slides = [
+        { tag: 'EVENT', title: EVENT.name, text: `${Math.min(storage.event.count, 80)}/80 kotak bintang`, tone: 'night', go: () => this.open('event') },
+        { tag: 'HARI INI', title: featured(MAPS).name, text: 'Koin dobel. Ketuk untuk lari!', tone: 'sun', go: () => this.queue('featured') },
+        { tag: 'MUSIM', title: seasonName(), text: `${tier(points).name}, ${points} poin`, tone: 'sea', go: () => this.open('records') },
+      ];
+      hub.slide(this.slides, this.slideAt); this.slideClock = clock;
+      ui.show('home');
+    },
+
+    turn(step) { this.slideAt = (this.slideAt + Number(step) + this.slides.length) % this.slides.length; this.slideClock = clock; hub.slide(this.slides, this.slideAt); },
+    slide() { this.slides[this.slideAt].go(); },
+    _board() { return board({ names: BOT_NAMES, heroes: HEROES, me: { name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points } }); },
+    _badges() {
+      const event = storage.event.prizes.filter((p) => p.done && !p.claimed).length, mail = storage.mails.filter((m) => !m.read).length, calendar = storage.calendar.ready ? 1 : 0, quests = storage.claimable;
+      return { quests, mail, calendar, event, news: (quests ? 1 : 0) + (mail ? 1 : 0) + calendar + (event ? 1 : 0) };
+    },
+
+    /** Buka panel dari lobi atau dari ruang pertandingan; tombol kembali pulang ke asalnya. */
+    open(kind) {
+      if (this.busy || this.readyLanes.size) return;
+      if (this.place !== 'panel') this.from = this.place === 'room' ? 'room' : 'home';
+      this.place = 'panel';
+      Object.assign(this, { kind, view: { shop: 'head', quests: 'daily', records: 'season' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null });
+      if (kind === 'match') this.plan = { map: settings.map, rivals: this.from === 'room' ? this._rivals() : settings.rivals, skill: settings.skill };
+      this._plaza();
+      plaza.dress(playerLook(), false); plaza.face(false);
+      this._panel();
+      ui.show('panel');
+    },
+    back() { if (this.from === 'room') this.room(); else this.home(); },
+    tab(name) { this.view = name; if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
+
+    _panel() {
+      const { owned, worn, coins } = storage.wardrobe, photo = (i) => photos.item(i), heroPhoto = (id) => photos.hero(id), text = (p) => reward(p, (id) => itemById(id).name);
+      hub.purse(storage);
+      if (this.kind === 'shop') hub.shop({ items: ITEMS, tab: this.view, picked: this.picked, owned, worn, coins, gems: storage.gems, photo });
+      if (this.kind === 'bag') hub.bag({ items: ITEMS, owned, worn, photo });
+      if (this.kind === 'heroes') hub.heroes({ heroes: HEROES, current: heroById(settings.hero).id, photo: (h) => photos.hero(h.id) });
+      if (this.kind === 'quests') hub.quests({ tab: this.view, list: storage.quests[this.view] });
+      if (this.kind === 'records') { const points = storage.ranked.points, t = tier(points); hub.records({ tab: this.view, maps: MAPS.map((m) => ({ map: m, times: storage.times(m.id) })), photo: mapPhoto, board: this._board(), heroPhoto, season: seasonName(), ranked: { ...t, tier: t.name, points } }); }
+      if (this.kind === 'event') hub.list('event', { intro: `${EVENT.name}. ${EVENT.text}`, rows: storage.event.prizes.map((p) => ({ icon: p.item ? 'heroes' : p.gems ? 'gem' : 'coin', title: text(p), text: `${p.have}/${p.goal} kotak bintang`, have: p.have, goal: p.goal, dim: p.claimed, acts: [[p.claimed ? 'Diambil' : 'Ambil', 'claimEvent', p.id, p.done && !p.claimed ? 'primary' : '', !p.done || p.claimed]] })), foot: ['Setiap kotak di lintasan ikut dihitung.', ['Balapan', 'queue', 'casual', 'primary']] });
+      if (this.kind === 'calendar') { const { day, ready } = storage.calendar; hub.calendar({ days: CALENDAR, day, ready, text }); }
+      if (this.kind === 'mail') hub.list('mail', { rows: storage.mails.map((m) => ({ icon: 'mail', title: m.title, text: m.text, dim: m.read, acts: [[m.read ? 'Dibaca' : text(m) || 'Tandai dibaca', 'readMail', m.id, !m.read && text(m) ? 'primary' : '', m.read]] })) });
+      if (this.kind === 'news') {
+        const b = this._badges(), go = (icon, title, sub, kind) => ({ icon, title, text: sub, acts: [['Buka', 'open', kind]] });
+        const rows = [b.calendar && go('calendar', 'Hadiah harian siap diambil', `Hari ke-${storage.calendar.day + 1}`, 'calendar'), b.quests && go('quests', `${b.quests} hadiah misi menunggu`, 'Ambil koinmu', 'quests'), b.event && go('star', `${b.event} hadiah ${EVENT.name}`, 'Sebelum minggu ini berakhir', 'event'), b.mail && go('mail', `${b.mail} pesan belum dibaca`, '', 'mail')].filter(Boolean);
+        hub.list('news', { intro: rows.length ? '' : 'Tidak ada yang baru. Balapan dulu, yuk!', rows });
+      }
+      if (this.kind === 'gems') hub.list('gems', { intro: 'Permata didapat dari kenaikan level, prestasi, event, dan hadiah harian. Tidak dijual dengan uang.', rows: [{ icon: 'coin', title: `Tukar ${EXCHANGE.gems} permata`, text: `Dapat ${EXCHANGE.coins} koin`, acts: [['Tukar', 'exchange', undefined, 'primary', storage.gems < EXCHANGE.gems]] }, { icon: 'shop', title: 'Barang permata', text: 'Syal bintang dan lainnya di toko', acts: [['Toko', 'open', 'shop']] }, { icon: 'quests', title: 'Cari permata', text: 'Tiap prestasi memberi 5 permata', acts: [['Misi', 'open', 'quests']] }] });
+      if (this.kind === 'friends') hub.friends({ friends: storage.friends, heroPhoto, maps: MAPS, mine: (id) => storage.best(id), code: this.code, note: this.friendNote, asking: this.dropping });
+      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure });
+      if (this.kind === 'match') hub.match({ maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
+    },
+
+    /** Coba barang di badan pelari sebelum membeli. */
+    pick(id) {
+      const item = itemById(id), look = playerLook();
+      this.picked = id;
+      plaza.dress({ ...look, worn: { ...look.worn, [item.slot]: id } }, false);
+      plaza.face(item.slot === 'back');
+      audio.chime(600, 0.2, 0.15);
+      this._panel();
+    },
+    buy(id) {
+      if (!storage.buy(itemById(id))) return;
+      storage.wear(itemById(id));
+      audio.chime(880, 0.5, 0.25); particles.burst(plaza.focus, 16, { lift: 7, speed: 4 });
+      plaza.dress(playerLook()); this._panel();
+    },
+    wear(id) {
+      const on = storage.wear(itemById(id));
+      audio.chime(on ? 660 : 440, 0.3, 0.2);
+      plaza.dress(playerLook(), on); plaza.face(on && itemById(id).slot === 'back'); this._panel();
+    },
+    hero(id) { storage.setSetting('hero', id); audio.play('jump', { volume: 0.4 }); plaza.dress(playerLook()); this._panel(); },
+    claim(id) { if (storage.claim(id)) { audio.play('coin', { volume: 0.8 }); particles.burst(plaza.focus, 14, { lift: 7, speed: 4, color: 0xffd23e }); } this._panel(); },
+    _cheer() { audio.play('coin', { volume: 0.8 }); particles.burst(plaza.focus, 14, { lift: 7, speed: 4, color: 0xffd23e }); },
+    claimEvent(id) { if (storage.claimEvent(id)) this._cheer(); this._panel(); },
+    claimCalendar() { if (storage.claimCalendar()) this._cheer(); this._panel(); },
+    readMail(id) { const m = storage.openMail(id); if (m?.coins || m?.gems) this._cheer(); this._panel(); },
+    exchange() { if (storage.exchange()) this._cheer(); this._panel(); },
+    async _copy(code, done) { let note = 'Kode siap. Salin teks di kotak itu.'; try { await navigator.clipboard.writeText(code); note = done; } catch { /* papan klip diblokir: kode tetap tampil untuk disalin sendiri */ } return note; },
+    async copyCard() { this.code = storage.myCard; this.friendNote = await this._copy(this.code, 'Kartumu tersalin. Kirim ke temanmu.'); if (this.place === 'panel' && this.kind === 'friends') this._panel(); },
+    addFriend() {
+      this.code = hub.friendCode;
+      const friend = this.code.trim() === storage.myCard ? null : storage.addFriend(this.code);
+      this.friendNote = friend ? `${friend.name} ditambahkan.` : this.code.trim() === storage.myCard ? 'Itu kartumu sendiri. Kirim ke temanmu, ya.' : 'Kode tidak cocok. Minta temanmu menyalin ulang kartunya.';
+      if (friend) this.code = '';
+      this._panel();
+    },
+    dropFriend(name) { if (this.dropping === name) { storage.removeFriend(name); this.dropping = null; } else this.dropping = name; this._panel(); },
+    chase(pair) { const [id, time, ...name] = pair.split('|'); this.queue('chase', mapById(id), { time: Number(time), name: name.join('|') }); },
+
+    /** Langsung balapan dari lobi: santai, peringkat, arena hari ini, atau mengejar waktu teman. */
+    async queue(kind, next = null, target = null) {
+      if (this.busy) return;
+      this.busy = true; audio.unlock(); this._leave(); this.place = 'queue';
+      const choice = next ?? (kind === 'featured' ? featured(MAPS) : MAPS[Math.floor(Math.random() * MAPS.length)]);
+      ui.storyWait('Menyiapkan arena…');
+      try {
+        await new Promise((done) => setTimeout(done, 60));
+        this._outside(); lobby.hide();
+        if (choice !== map) await openMap(choice);
+        this.roster = [playerLook()];
+        while (kind !== 'chase' && this.roster.length < 8) this._addBot();
+      } finally { this.busy = false; }
+      Object.assign(this, { mode: kind, target, temp: true });
+      await this.race(true);
+    },
+    again() { if (this.mode === 'custom') this.race(); else if (this.mode === 'chase') this.queue('chase', map, this.target); else this.queue(this.mode); },
+    leaveRace() {
+      if (this.mode === 'ranked' && !this.scored) storage.rank(8);
+      if (this.mode === 'custom') this.room(); else this.home();
+    },
+
+    rename(text) { storage.setSetting('name', text.trim().slice(0, 12) || 'Pelari'); this._panel(); },
+    async copyCode() {
+      this.code = storage.exportCode(); this.accountNote = await this._copy(this.code, 'Kode tersalin. Simpan di tempat aman.');
+      if (this.place === 'panel' && this.kind === 'account') this._panel();
+    },
+    restore() {
+      this.code = hub.code;
+      const done = storage.importCode(this.code);
+      this.accountNote = done ? 'Data berhasil dipulihkan.' : 'Kode tidak cocok. Pastikan seluruh kodenya tersalin.';
+      if (done) { this.code = ''; this._reloaded(); }
+      this._panel();
+    },
+    wipe() {
+      if (!this.sure) { this.sure = true; this._panel(); return; }
+      storage.wipe(); this.sure = false; this.accountNote = 'Data pemain sudah dihapus.'; this._reloaded(); this._panel();
+    },
+    _reloaded() { for (const [name, value] of Object.entries(settings)) this.apply(name, value); ui.fill(settings); this.roster = []; this.from = 'home'; plaza.dress(playerLook(), false); },
+
+    draft(pair) { const [key, value] = pair.split(':'); this.plan[key] = key === 'rivals' ? Number(value) : value; this._panel(); },
+
+    /** Terapkan susunan pertandingan lalu masuk ruang; "quick" memakai susunan terakhir. */
+    async enterRoom(mode) {
+      if (this.busy) return;
+      if (mode !== 'quick') for (const [key, value] of Object.entries(this.plan)) storage.setSetting(key, value);
+      const want = settings.rivals;
+      if (this.temp) { this.roster = []; this.temp = false; }
+      if (this._rivals() > want) this.roster.length = want + 1;
+      while (this.roster.length && this._rivals() < want) this._addBot();
+      await this.room();
+    },
+
+    async room() {
+      audio.unlock();
+      this._leave();
+      this.place = 'room'; this.from = 'room'; this.mode = 'custom'; this.target = null; this.asking = null;
+      if (this.temp) { this.roster = []; this.temp = false; }
+      if (!this.roster.length) { this.roster = [playerLook()]; while (this._rivals() < settings.rivals) this._addBot(); }
+      this.roster[0] = playerLook();
+      this._outside(); world.visible = false;
+      lobby.show(this.roster);
+      this._room(); ui.show('room');
+      const next = mapById(settings.map);
+      if (next !== map) await this._map(next);
+    },
+    _room() { if (this.place === 'room') hub.room({ map, best: storage.best(map.id), roster: this.roster, ready: this.readyLanes, photo: (r) => photos.hero(r.hero), host: settings.name, purse: storage, asking: this.asking }); },
+    _rivals() { return Math.max(0, this.roster.length - 1); },
+    _addBot(lane = LANES.find((n) => !this.roster.some((r) => r.lane === n))) { const bot = { ...pickBot(this.roster), lane }; this.roster.push(bot); return bot; },
+
+    /** Tempat kosong diisi bot; bot yang diketuk dua kali dikeluarkan. */
+    seat(text) {
+      const lane = Number(text), i = this.roster.findIndex((r) => r.lane === lane);
+      if (this.readyLanes.size || i === 0) return;
+      if (i < 0) { lobby.join(this._addBot(lane)); this.asking = null; audio.chime(620, 0.25, 0.18); }
+      else if (this.asking !== lane) this.asking = lane;
+      else { this.roster.splice(i, 1); lobby.leave(i); this.asking = null; audio.chime(320, 0.25, 0.18); }
+      this._room();
+    },
+
+    /** Pemain siap, bot menyusul satu per satu, lalu balapan dimulai. */
+    ready() {
+      if (this.busy) return;
+      this._cancel(); this.asking = null;
+      if (this.readyLanes.size) { this._unready(); this._room(); return; }
+      const mark = (i) => {
+        lobby.ready(i, true); this.readyLanes.add(this.roster[i].lane); audio.chime(i ? 520 + this.readyLanes.size * 40 : 660, 0.3, i ? 0.14 : 0.25); this._room();
+        if (this.readyLanes.size === this.roster.length) this._later(900, () => this.race(true));
+      };
+      mark(0);
+      this.roster.map((_, i) => i).slice(1).sort(() => Math.random() - 0.5).forEach((i, k) => this._later(350 + k * 230 + Math.random() * 120, () => mark(i)));
+    },
+    _unready() { this.readyLanes.clear(); this.roster.forEach((_, i) => lobby.avatars[i] && lobby.ready(i, false)); },
+
+    async race(withStory = false) {
+      audio.unlock();
+      this._leave();
+      this.place = 'race';
+      const token = (this.token = {});
+      if (withStory) { ui.show('story'); await ui.story(map); if (this.token !== token) return; }
+      lobby.hide(); this._outside(); world.visible = true;
+      characters = this.roster.map((look) => new Character(physics, assets, engine.scene, look));
+      race.setup(characters, SKILL[settings.skill] ?? SKILL.biasa);
+      characters[0].avatar.tag.visible = false;
+      this.boxes = 0; this.scored = false; ui.raceKind(this.mode);
+      input.reset(); input.enabled = false;
+      ui.clearMessages(); ui.raceStart(race.runners);
+      camera.snap(characters[0].position, world.start.yaw);
+      if (withStory) ui.openDoors(); else ui.show('hud');
+      input.lockPointer();
+      this._later(withStory ? 700 : 100, () => race.begin());
+    },
+
+    pause() {
+      if (engine.paused || this.place !== 'race' || !['ready', 'racing', 'countdown'].includes(race.state)) return;
+      engine.paused = true; input.enabled = false; input.reset(); input.releasePointer(); audio.steps(false);
+      ui.show('pause');
+    },
+    resume() {
+      if (!engine.paused) return;
+      engine.paused = false; input.enabled = race.state === 'racing'; input.lockPointer();
+      ui.show('hud');
+    },
+
+    /** Gerakan sapaan; kadang bot di ruangan membalas. */
+    emote(state) {
+      lobby.emote(0, state); audio.play('jump', { volume: 0.3, rate: 1.2 });
+      if (state !== 'sit') this.roster.forEach((_, i) => { if (i && Math.random() < 0.4) this._later(400 + Math.random() * 700, () => { if (lobby.avatars[i] && !this.readyLanes.size) lobby.emote(i, state); }); });
+    },
+    apply(name, value) {
+      if (name === 'quality') engine.setQuality(value);
+      if (name === 'muted') audio.setMuted(value);
+      if (name === 'sensitivity') camera.sensitivity = value;
+    },
+
+    /** Ganti arena dari ruang pertandingan. */
+    async map(step) {
+      if (this.busy || this.readyLanes.size) return;
+      await this._map(MAPS[(MAPS.indexOf(map) + step + MAPS.length) % MAPS.length]);
+    },
+    async _map(next) {
+      this.busy = true;
+      hub.mapLoading(next);
+      try { await new Promise((done) => setTimeout(done, 40)); await openMap(next); storage.setSetting('map', next.id); } finally { this.busy = false; }
+      this._room();
+    },
+
+    _plaza() { if (plaza.group.visible) return; lobby.hide(); world.visible = false; const guests = []; while (guests.length < 3) guests.push(pickBot([playerLook(), ...guests])); plaza.show(playerLook(), guests, world.environment); engine.fx.look(PLAZA_LOOK); },
+    _outside() { if (!plaza.group.visible) return; plaza.hide(); engine.fx.look(map); },
+    _later(ms, action) { this.timers.push(setTimeout(action, ms)); },
+    _cancel() { this.timers.forEach(clearTimeout); this.timers = []; },
+    _leave() {
+      this._cancel(); this.token = null; this.resultAt = null;
+      engine.paused = false;
+      input.enabled = false; input.reset(); input.releasePointer();
+      audio.steps(false);
+      clearRace();
+      if (this.readyLanes.size) this._unready();
+    },
+  };
+  input.onPause = () => (engine.paused ? game.resume() : game.pause());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) game.pause(); });
+  for (const [name, value] of Object.entries(settings)) game.apply(name, value);
+
+  const command = () => {
+    if (!input.enabled) return { x: 0, z: 0, jump: false, jumpHeld: true, slide: false, dash: false, dashTap: false };
+    const { x, y } = input.move, sin = Math.sin(camera.yaw), cos = Math.cos(camera.yaw);
+    if (input.takeFury()) race.player.character.useFury();
+    return { x: sin * y - cos * x, z: cos * y + sin * x, jump: input.takeJump(), jumpHeld: input.jumpHeld, slide: input.takeSlide(), dash: input.dashHeld, dashTap: input.takeDash() };
+  };
+
+  const react = (r) => {
+    const c = r.character, mine = r === race.player, heard = mine || near(c.position, 16), volume = mine ? 1 : 0.3;
+    for (const event of c.takeEvents()) {
+      if (mine && event === 'ready') { ui.flash('Fury siap!', 'small gold'); audio.chime(990, 0.5, 0.25); }
+      if (!heard) continue;
+      if (event === 'jump') { audio.play('jump', { volume: 0.45 * volume }); particles.burst(c.position, 4); }
+      if (event === 'double') { audio.play('jump', { volume: 0.45 * volume, rate: 1.3 }); particles.burst(c.position, 6); }
+      if (event === 'land') { audio.play('land', { volume: 0.5 * volume }); particles.burst(c.position, 5); }
+      if (event === 'slide') { audio.play('land', { volume: 0.4 * volume, rate: 0.7 }); particles.burst(c.position, 8); }
+      if (event === 'fury') { audio.chime(330, 0.8, 0.3 * volume); particles.burst(c.position, 14, { lift: 6, speed: 5 }); if (mine) ui.flash('FURY!', 'gold'); }
+      if (event === 'landing-dash') { audio.chime(740, 0.35, 0.22 * volume); particles.burst(c.position, 12, { speed: 6, lift: 2, color: 0x9ff0ff }); if (mine) ui.flash('Mendarat kilat!', 'small gold'); }
+      if (event === 'grab' && mine) ui.flash('Lompat! Lompat! Lompat!', 'small gold');
+      if (event === 'tap') audio.play('land', { volume: 0.3 * volume, rate: 1.6 });
+      if (event === 'hit') { audio.play('break', { volume: 0.6 * volume, rate: 0.8 }); particles.burst(c.position, 10, { lift: 5 }); if (mine) { camera.shake = 0.5; navigator.vibrate?.(60); } }
+    }
+    const trail = itemById(c.look.worn?.trail), pace = Math.hypot(c.velocity.x, c.velocity.z);
+    if (trail && near(c.position, 32) && pace > 7 && Math.random() < 0.35) particles.burst(c.position, 1, { size: 1.1, lift: 1.5, color: trail.colors[Math.floor(clock * 7) % trail.colors.length] });
+    if (heard && c.dashing && Math.random() < 0.4) particles.burst(c.position, 1, { color: 0x9ff0ff });
+    if (heard && (c.fury > 0 || c.sliding > 0) && Math.random() < 0.3) particles.burst(c.position, 1);
+  };
+
+  engine.onUpdate = (dt) => {
+    clock += dt;
+    if (game.place !== 'race' || !characters.length) return;
+    world.update(dt);
+    race.update(dt, command());
+    physics.step();
+    for (const r of race.runners) react(r);
+  };
+
+  engine.onRender = (alpha, dt) => {
+    if (plaza.group.visible) {
+      engine.ground = PLAZA_HEIGHT;
+      plaza.update(dt);
+      plaza.frame(engine.camera, dt, camera.reduced, game.place === 'panel' ? Math.min(0.66, (sheet.offsetWidth + 20) / innerWidth) : 0);
+      if (game.place === 'home' && !camera.reduced && clock - game.slideClock > 6) game.turn(1);
+      world.environment.update(clock, plaza.focus);
+      const trail = game.place === 'panel' && (game.kind === 'bag' ? itemById(storage.wardrobe.worn.trail) : itemById(game.picked));
+      if (trail?.slot === 'trail' && Math.random() < dt * 14) particles.burst(plaza.focus, 1, { size: 1.2, lift: 2.5, speed: 2.5, color: trail.colors[Math.floor(clock * 7) % trail.colors.length] });
+      particles.update(dt);
+      return;
+    }
+    if (lobby.group.visible) {
+      engine.ground = null;
+      lobby.update(dt);
+      lobby.frame(engine.camera, clock, dt, camera.reduced);
+      world.environment.update(clock, lobby.focus);
+      particles.update(dt);
+      return;
+    }
+    if (!characters.length) return;
+    const player = race.player, me = player.character, speed = Math.hypot(me.velocity.x, me.velocity.z);
+    for (const c of characters) c.render(alpha, dt);
+    ear.copy(me.position);
+    if (race.state === 'finished') camera.orbit(me.root.position, me.facing, clock, dt);
+    else { camera.look(input.takeLook(), dt); camera.follow(me.root.position, speed, race.time > 0 ? player.tracker.yaw : world.start.yaw, dt); }
+    // Pelari lain yang tepat di depan lensa disembunyikan sejenak
+    for (const c of characters) {
+      if (c === me) continue;
+      const d = c.root.position.distanceTo(engine.camera.position);
+      if (d < 2.6) c.root.visible = false;
+      c.avatar.detail(d < 20, d < 34);
+    }
+    engine.ground = player.tracker.ground;
+    world.render(alpha, dt, me.root.position);
+    particles.update(dt);
+    audio.steps(!engine.paused && race.state === 'racing' && me.grounded && me.sliding <= 0 && !me.gliding && speed > 2, 0.75 + speed / 18);
+    ui.race(race);
+    if (game.resultAt && clock > game.resultAt && clock - resultTick > 0.4) {
+      const first = resultTick < game.resultAt;
+      resultTick = clock;
+      ui.ranking(race, game.note);
+      if (first) ui.show('result');
+    }
+  };
+
+  // Seret di lobi untuk memutar pelari
+  let grip = null;
+  canvas.addEventListener('pointerdown', (e) => { if (plaza.group.visible) grip = e.clientX; });
+  addEventListener('pointermove', (e) => { if (grip !== null && plaza.group.visible) { plaza.spin(e.clientX - grip); grip = e.clientX; } });
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { grip = null; });
+
+  game.menu();
+  plaza.frame(engine.camera, 10, true, false);
+  engine.start();
+  window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui };
+}
+
+boot().catch((error) => {
+  console.error(error);
+  document.getElementById('loadText').textContent = 'Arena gagal dimuat. Periksa koneksi lalu muat ulang halaman. (' + error.message + ')';
+  document.getElementById('loading').classList.add('failed');
+});
