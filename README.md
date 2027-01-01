@@ -1,6 +1,6 @@
 # RUNIVERSE
 
-Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.7: lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tujuh pelari, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
+Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.8: lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tujuh karakter gratis dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
 
 ## Menjalankan
 
@@ -60,6 +60,18 @@ npm run dev
 | Data pemain dan kode simpanan | `src/backend/Storage.js` |
 
 Data pemain tersimpan di `localStorage` peramban. Lawan di room adalah bot; permainan online belum ada.
+
+## Karakter
+
+| Bagian | Berkas |
+| --- | --- |
+| Daftar karakter, statistik, harga | `src/character/roster.js` |
+| Skill pasif, level 1–50, upgrade, kostum, mastery | `src/character/growth.js` |
+| Pembuat model premium | `tools/build_premium.py` |
+
+Semua karakter berjumlah statistik 40. Kostum hanya mengganti warna. Upgrade dibatasi +1 angka per atribut dan tidak dihitung di Balap Peringkat. Dalam simulasi 160 balapan dengan pengendali yang sama, peringkat rata-rata tiap karakter berada di 4,1–4,8 dari 8.
+
+Akses admin dibuka di Akun dengan kode. Repo hanya menyimpan sidik SHA-256 kode itu. Karena gim berjalan tanpa server, data di peramban tetap bisa diubah oleh orang yang paham teknis; untuk kepemilikan yang benar-benar aman dibutuhkan server.
 
 ## Grafis
 

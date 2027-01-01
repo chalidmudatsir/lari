@@ -28,6 +28,7 @@ export const EVENT = {
 export const CALENDAR = [{ coins: 40 }, { coins: 50 }, { gems: 5 }, { coins: 80 }, { coins: 100 }, { gems: 10 }, { coins: 150, gems: 15 }];
 
 export const MAILS = [
+  { id: 'm-premium', title: 'Enam karakter premium datang!', text: 'Evan, Luna, Raven, Mira, Kai, dan Elly menunggumu di Toko. Semua karakter, gratis maupun premium, kini bisa naik level.', coins: 200, gems: 10 },
   { id: 'm-welcome', title: 'Selamat datang di RUNIVERSE!', text: 'Ini bekal untuk barang pertamamu. Coba kacamata balap yang sudah ada di Tas.', coins: 100, gems: 10 },
   { id: 'm-ranked', title: 'Balap Peringkat dibuka', text: 'Lawan tujuh bot jago, naikkan poin, dan kejar puncak papan musim ini.', coins: 50 },
   { id: 'm-friends', title: 'Tantang temanmu', text: 'Bagikan kode kartu pelarimu di menu Teman, lalu adu waktu terbaik di tiap arena.' },

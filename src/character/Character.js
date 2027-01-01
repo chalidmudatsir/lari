@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Avatar } from './Avatar.js';
+import { PLAIN } from './growth.js';
 import { GROUP } from '../physics/Physics.js';
 
 export const TUNING = {
@@ -17,6 +18,7 @@ export class Character {
     this.physics = physics;
     const { R, world } = physics;
     this.look = look;
+    this.body = look.traits ?? PLAIN; // pengali dari statistik, upgrade, dan skill pasif
     this.avatar = new Avatar(assets, scene, look);
     this.root = this.avatar.root;
     this.tilt = this.avatar.tilt;
@@ -40,7 +42,10 @@ export class Character {
   }
 
   /** Laju puncak saat ini, termasuk kemampuan bot dan Fury. */
-  get topSpeed() { return TUNING.speed * this.power * Math.max(this.fury > 0 ? 1.32 : 1, this.boost > 0 ? TUNING.landBoost : 1, this.dashing ? TUNING.dash : 1, this.gliding ? TUNING.glide : 1); }
+  get topSpeed() { return TUNING.speed * this.power * this.body.speed * (this.quick ? 1.045 : 1) * (this.sonic > 0 && this.grounded ? 1.07 : 1) * Math.max(this.fury > 0 ? 1.32 : 1, this.boost > 0 ? TUNING.landBoost : 1, this.dashing ? TUNING.dash : 1, this.gliding ? TUNING.glide : 1); }
+
+  /** Quick Start: tiga detik pertama berlari sejak start atau bangkit. */
+  get quick() { return this.body.passive === 'quick' && this.fresh > 0; }
 
   /** Kosongkan meteran untuk ngebut dan kebal rintangan. */
   useFury() {
@@ -64,7 +69,7 @@ export class Character {
   }
 
   /** Mulai balapan baru dengan meteran kosong. */
-  reset(point, yaw) { this.gauge = 0; this.fury = 0; this.energy = 100; this.spawn(point, yaw); }
+  reset(point, yaw) { this.gauge = 0; this.fury = 0; this.energy = 100; this.sonic = 0; this.sonicWait = 0; this.spawn(point, yaw); }
 
   dispose() {
     this.avatar.dispose();
@@ -77,7 +82,7 @@ export class Character {
     this.previous.copy(point);
     this.velocity.set(0, 0, 0);
     this.facing = yaw;
-    Object.assign(this, { grounded: true, air: 0, jumps: 0, jumpBuffer: 0, slideBuffer: 0, sliding: 0, stun: 0, safe: 1.2, flip: 0, landing: 0, ground: null, climbing: null, gliding: false, boost: 0, dashing: false, tired: false, dashPress: 9, celebrating: false, blink: false });
+    Object.assign(this, { grounded: true, air: 0, jumps: 0, jumpBuffer: 0, slideBuffer: 0, sliding: 0, stun: 0, safe: 1.2, flip: 0, landing: 0, ground: null, climbing: null, gliding: false, boost: 0, dashing: false, tired: false, dashPress: 9, celebrating: false, blink: false, fresh: 3 });
     this.#height(false);
     this.root.rotation.y = yaw;
     this.animator.play('idle', 0);
@@ -96,6 +101,8 @@ export class Character {
     this.slideBuffer = command.slide ? 0.22 : Math.max(0, this.slideBuffer - dt);
     this.air = this.grounded ? 0 : this.air + dt;
     const active = this.stun <= 0;
+    if (active && Math.hypot(command.x, command.z) > 0.2) this.fresh = Math.max(0, this.fresh - dt);
+    this.sonic = Math.max(0, this.sonic - dt); this.sonicWait = Math.max(0, this.sonicWait - dt);
     this.#dash(dt, command, active);
     if (this.climbing) { this.#climb(dt, command); return; }
 
@@ -109,7 +116,7 @@ export class Character {
       if (this.sliding <= 0) this.#height(false);
     } else {
       const wish = active ? 1 : 0;
-      const accel = (this.grounded ? TUNING.groundAccel : TUNING.airAccel) * (active ? 1 : 0.25) * dt;
+      const accel = (this.grounded ? TUNING.groundAccel * this.body.accel * (this.quick ? 1.6 : 1) : TUNING.airAccel * this.body.air * (this.body.passive === 'smooth' ? 1.03 : 1)) * (active ? 1 : 0.25) * dt;
       const dx = command.x * this.topSpeed * wish - v.x, dz = command.z * this.topSpeed * wish - v.z;
       const gap = Math.hypot(dx, dz);
       if (gap > 0) { const k = Math.min(1, accel / gap); v.x += dx * k; v.z += dz * k; }
@@ -126,7 +133,7 @@ export class Character {
       const canStand = this.sliding <= 0 || this.#headroom();
       if (canStand && (first || this.jumps < 2)) {
         if (this.sliding > 0) { this.sliding = 0; this.#height(false); }
-        v.y = first ? TUNING.jump : TUNING.doubleJump;
+        v.y = (first ? TUNING.jump : TUNING.doubleJump) * this.body.jump * (this.body.passive === 'leap' ? 1.02 : 1);
         this.jumps = first ? 1 : 2;
         if (!first) this.flip = 1;
         this.jumpBuffer = 0; this.grounded = false; this.air = TUNING.coyote;
@@ -163,7 +170,7 @@ export class Character {
       if (!was && fallSpeed < -5) {
         this.landing = 0.16;
         // Dash yang ditekan tepat sebelum kaki menyentuh tanah memberi dorongan
-        if (active && this.dashPress < 0.28) { this.boost = 0.75; this.energy = Math.min(100, this.energy + 18); this.dashPress = 9; this.events.push('landing-dash'); }
+        if (active && this.dashPress < (this.body.passive === 'smooth' ? 0.32 : 0.28)) { this.boost = 0.75; this.energy = Math.min(100, this.energy + 18); this.dashPress = 9; this.events.push('landing-dash'); }
         else this.events.push('land');
       }
     } else this.ground = null;
@@ -208,10 +215,13 @@ export class Character {
     this.dashPress = command.dashTap ? 0 : this.dashPress + dt;
     this.boost = Math.max(0, this.boost - dt);
     if (this.energy <= 0) this.tired = true;
-    if (!command.dash || this.energy > 30) this.tired &&= this.energy < 12;
+    if (this.body.passive === 'balanced') this.tired &&= this.energy < 8;
+    else if (!command.dash || this.energy > 30) this.tired &&= this.energy < 12;
     const moving = Math.hypot(command.x, command.z) > 0.2;
+    const before = this.dashing;
     if (this.grounded) this.dashing = Boolean(command.dash && active && moving && !this.tired && this.energy > 0);
-    if (this.dashing && this.grounded && this.fury <= 0) this.energy = Math.max(0, this.energy - TUNING.dashDrain * dt);
+    if (this.body.passive === 'sonic' && this.dashing && !before && this.sonicWait <= 0) { this.sonic = 0.8; this.sonicWait = 7; this.events.push('sonic'); }
+    if (this.dashing && this.grounded && this.fury <= 0) this.energy = Math.max(0, this.energy - TUNING.dashDrain * this.body.drain * (this.body.passive === 'endurance' ? 0.92 : 1) * dt);
     else if (!this.dashing) this.energy = Math.min(100, this.energy + TUNING.dashRefill * dt);
   }
 

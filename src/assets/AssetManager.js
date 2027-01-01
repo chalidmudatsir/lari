@@ -24,8 +24,9 @@ export class AssetManager {
     if (!this.cache.has(name)) {
       const entry = CATALOG[name];
       if (!entry) throw new Error(`Aset tidak dikenal: ${name}`);
-      const job = this.loader
-        .loadAsync(LOCAL_BASE + entry.local)
+      // Edisi kemasan menyiapkan berkas besar sesaat sebelum dipakai
+      const job = Promise.resolve(globalThis.RUNIVERSE_FETCH?.(entry.local))
+        .then(() => this.loader.loadAsync(LOCAL_BASE + entry.local))
         .catch((error) => {
           if (!entry.cdn) throw error;
           console.warn(`Aset lokal ${name} gagal, mencoba jsDelivr`, error);

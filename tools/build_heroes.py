@@ -7,7 +7,7 @@ import io, json, os, struct, sys
 import numpy as np
 from PIL import Image
 
-VRM, UAL, OUT = sys.argv[1:4]
+VRM, UAL, OUT = (sys.argv[1:4] + [''] * 3)[:3]
 FMT = {5120: 'i1', 5121: 'u1', 5122: 'i2', 5123: 'u2', 5125: 'u4', 5126: 'f4'}
 WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 BONES = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head'] + [s + b for s in ('left', 'right') for b in ('Shoulder', 'UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot', 'Toes')]
@@ -24,6 +24,7 @@ HEROES = {  # berkas: (id, tinggi, {potongan nama bahan: warna pengali})
     'HairSample_Male': ('haru', 1.8, {'Tops': (.35, .82, .78), 'Shoes': (1, .9, .4), 'Bottoms': (1.5, 1.5, 1.9)}),
     'Sakurada_Fumiriya': ('fumi', 1.86, {'Tops': (1.1, 1.05, 1.5), 'Shoes': (1.6, 1.1, .8)}),
 }
+CLOTH = {}  # letak kain di gambar tiap pelari, untuk ganti warna kostum
 SIZE = lambda n: 512 if ('_Face_' in n or 'Tops' in n) else 256 if any(k in n for k in ('Bottoms', 'Body', 'Shoes', 'Iris', 'Brow', 'Eyeline', 'Eyelash', 'HairBack')) else 128
 
 
@@ -151,6 +152,7 @@ def hero(name):
         'materials': [{'name': 'Anime', 'alphaMode': 'MASK', 'alphaCutoff': .45, 'doubleSided': True, 'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0}}],
         'textures': [{'extensions': {'EXT_texture_webp': {'source': 0}}}], 'images': [{'mimeType': 'image/webp', 'bufferView': w.view(buf.getvalue())}], 'extensionsUsed': ['EXT_texture_webp', 'KHR_mesh_quantization'], 'extensionsRequired': ['EXT_texture_webp', 'KHR_mesh_quantization']})
     print('   segitiga', sum(map(len, I)) // 3, 'titik', len(P), 'atlas', atlas.size)
+    CLOTH[hid] = {'size': [1024, H], 'cloth': [[cells[m][0] - 6, cells[m][1] - 6, cells[m][2] + 12, cells[m][2] + 12] for m in cells if any(k in g['materials'][m]['name'] for k in ('Tops', 'Bottoms', 'Shoes', 'Onepiece'))]}
     return new
 
 
@@ -208,7 +210,9 @@ def moves(rest):
     w.save(f'{OUT}/moves.glb', {'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': skeleton_nodes(rest), 'animations': out})
 
 
-os.makedirs(OUT, exist_ok=True)
-rest = {n: hero(n) for n in HEROES}
-json.dump({HEROES[n][0]: round(float(r['hips'][1]), 4) for n, r in rest.items()}, sys.stdout); print()
-moves(rest['Victoria_Rubin'])
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True)
+    rest = {n: hero(n) for n in HEROES}
+    json.dump({HEROES[n][0]: round(float(r['hips'][1]), 4) for n, r in rest.items()}, sys.stdout); print()
+    moves(rest['Victoria_Rubin'])
+    json.dump(CLOTH, open(f'{OUT}/cloth.json', 'w'), separators=(',', ':'))

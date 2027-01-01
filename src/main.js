@@ -7,7 +7,8 @@ import { AssetManager } from './assets/AssetManager.js';
 import { World } from './maps/World.js';
 import { MAPS, mapById } from './maps/index.js';
 import { Character } from './character/Character.js';
-import { BOT_NAMES, HEROES, heroById, pickBot } from './character/roster.js';
+import { BOT_NAMES, FREE_HEROES, HEROES, PREMIUM, heroById, pickBot } from './character/roster.js';
+import { physique } from './character/growth.js';
 import { ITEMS, itemById } from './character/Wardrobe.js';
 import { FollowCamera } from './camera/FollowCamera.js';
 import { Lobby } from './lobby/Lobby.js';
@@ -24,10 +25,12 @@ import { CALENDAR, EVENT, EXCHANGE, board, featured, reward, seasonName, tier } 
 
 const canvas = document.getElementById('view'), sheet = document.getElementById('sheet');
 const LANES = [3, 4, 2, 5, 1, 6, 0, 7]; // pemain di tengah, bot mengisi ke samping
-const mapPhoto = (map) => { const url = new URL(`assets/maps/${map.id}.jpg`, document.baseURI).href; return globalThis.RUNIVERSE_URLS?.[url] ?? url; };
+const picture = (path) => { const url = new URL(`assets/${path}`, document.baseURI).href; return globalThis.RUNIVERSE_URLS?.[url] ?? url; };
+const mapPhoto = (map) => picture(`maps/${map.id}.jpg`);
 
 async function boot() {
   const storage = new Storage(), { settings } = storage;
+  await storage.verify();
   const audio = new AudioManager();
   audio.setMuted(settings.muted);
   let game = null;
@@ -37,7 +40,7 @@ async function boot() {
     ...act('home', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
     setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
   }, settings);
-  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
+  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
   hub.onName = call('rename');
   ui.show('loading');
 
@@ -46,7 +49,7 @@ async function boot() {
   let map = mapById(settings.map), world = null, physics = null;
   await Promise.all([
     Physics.ready(),
-    assets.loadAll(['moves', 'dust', 'grass', ...HEROES.map((h) => h.id), ...map.assets], (p) => ui.progress(p)),
+    assets.loadAll(['moves', 'dust', 'grass', ...FREE_HEROES.map((h) => h.id), ...(heroById(settings.hero).premium ? [settings.hero] : []), ...map.assets], (p) => ui.progress(p)),
     Promise.all([document.fonts?.load('italic 800 40px Kanit'), document.fonts?.load('700 20px Kanit')]).catch(() => {}),
   ]);
 
@@ -108,7 +111,7 @@ async function boot() {
           particles.burst(r.character.position, 24, { lift: 9, speed: 6, size: 1.6 });
         }
         const rival = game.target, beat = rival && !r.retired && r.time < rival.time;
-        game.note = [won.points !== null && `${won.points >= 0 ? '+' : ''}${won.points} poin peringkat (${storage.ranked.points}).`, rival && (beat ? `Kamu mengalahkan waktu ${rival.name}!` : `Waktu ${rival.name} ${formatTime(rival.time)} belum terkejar.`), `+${won.coins} koin, +${won.xp} XP.`, won.level && `Naik ke level ${won.level}! Bonus ${won.bonus} koin dan ${won.gems} permata.`, won.record && 'Rekor waktu baru!'].filter(Boolean).join(' ');
+        game.note = [won.points !== null && `${won.points >= 0 ? '+' : ''}${won.points} poin peringkat (${storage.ranked.points}).`, rival && (beat ? `Kamu mengalahkan waktu ${rival.name}!` : `Waktu ${rival.name} ${formatTime(rival.time)} belum terkejar.`), `+${won.coins} koin, +${won.xp} XP.`, won.level && `Naik ke level ${won.level}! Bonus ${won.bonus} koin dan ${won.gems} permata.`, won.record && 'Rekor waktu baru!', ...won.news].filter(Boolean).join(' ');
         game.resultAt = clock + 1.9;
       },
     },
@@ -116,7 +119,9 @@ async function boot() {
 
   await openMap(map);
   let clock = 0, characters = [], resultTick = 0;
-  const playerLook = () => { const h = heroById(settings.hero); return { lane: LANES[0], name: settings.name, hero: h.id, bot: false, color: '#ffc94d', tint: null, worn: storage.wardrobe.worn }; };
+  /** Foto pelari premium sudah disiapkan sebagai gambar, jadi modelnya tidak perlu diunduh hanya untuk daftar. */
+  const portrait = (id) => (heroById(id).premium ? picture(`portrait/${id}.webp`) : photos.hero(id));
+  const playerLook = (id = settings.hero) => { const h = heroById(id), growth = storage.growth(h.id); return { costume: growth.costume, traits: physique(h, growth, { upgrades: game?.mode !== 'ranked' }), lane: LANES[0], name: settings.name, hero: h.id, bot: false, color: '#ffc94d', tint: null, worn: h.premium && storage.wardrobe.worn.head === 'goggles' ? { ...storage.wardrobe.worn, head: undefined } : storage.wardrobe.worn }; /* pelari premium punya penutup kepala sendiri */ };
   const clearRace = () => { race.stop(); for (const c of characters) c.dispose(); characters = []; };
 
   game = {
@@ -131,7 +136,7 @@ async function boot() {
       this.place = 'home'; this.from = 'home';
       this._plaza();
       plaza.face(false);
-      const hero = heroById(settings.hero), heroPhoto = (id) => photos.hero(id), points = storage.ranked.points, { daily } = storage.quests;
+      const hero = heroById(settings.hero), heroPhoto = portrait, points = storage.ranked.points, { daily } = storage.quests;
       hub.home({ name: settings.name, photo: heroPhoto(hero.id), level: storage.level, purse: storage, quests: daily, board: this._board(), ranked: { points, tier: tier(points).name }, heroPhoto, badges: this._badges() });
       this.slides = [
         { tag: 'EVENT', title: EVENT.name, text: `${Math.min(storage.event.count, 80)}/80 kotak bintang`, tone: 'night', go: () => this.open('event') },
@@ -144,7 +149,7 @@ async function boot() {
 
     turn(step) { this.slideAt = (this.slideAt + Number(step) + this.slides.length) % this.slides.length; this.slideClock = clock; hub.slide(this.slides, this.slideAt); },
     slide() { this.slides[this.slideAt].go(); },
-    _board() { return board({ names: BOT_NAMES, heroes: HEROES, me: { name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points } }); },
+    _board() { return board({ names: BOT_NAMES, heroes: FREE_HEROES, me: { name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points } }); },
     _badges() {
       const event = storage.event.prizes.filter((p) => p.done && !p.claimed).length, mail = storage.mails.filter((m) => !m.read).length, calendar = storage.calendar.ready ? 1 : 0, quests = storage.claimable;
       return { quests, mail, calendar, event, news: (quests ? 1 : 0) + (mail ? 1 : 0) + calendar + (event ? 1 : 0) };
@@ -155,7 +160,7 @@ async function boot() {
       if (this.busy || this.readyLanes.size) return;
       if (this.place !== 'panel') this.from = this.place === 'room' ? 'room' : 'home';
       this.place = 'panel';
-      Object.assign(this, { kind, view: { shop: 'head', quests: 'daily', records: 'season' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null });
+      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', quests: 'daily', records: 'season' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
       if (kind === 'match') this.plan = { map: settings.map, rivals: this.from === 'room' ? this._rivals() : settings.rivals, skill: settings.skill };
       this._plaza();
       plaza.dress(playerLook(), false); plaza.face(false);
@@ -163,14 +168,16 @@ async function boot() {
       ui.show('panel');
     },
     back() { if (this.from === 'room') this.room(); else this.home(); },
-    tab(name) { this.view = name; if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
+    tab(name) { this.view = name; if (this.kind === 'shop' && this.focus) { this.focus = null; plaza.dress(playerLook(), false); } if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
 
     _panel() {
-      const { owned, worn, coins } = storage.wardrobe, photo = (i) => photos.item(i), heroPhoto = (id) => photos.hero(id), text = (p) => reward(p, (id) => itemById(id).name);
+      const { owned, worn, coins } = storage.wardrobe, photo = (i) => photos.item(i), heroPhoto = portrait, text = (p) => reward(p, (id) => itemById(id).name);
       hub.purse(storage);
-      if (this.kind === 'shop') hub.shop({ items: ITEMS, tab: this.view, picked: this.picked, owned, worn, coins, gems: storage.gems, photo });
+      const owns = (id) => storage.owns(id), photoOf = (h) => portrait(h.id);
+      if (this.kind === 'shop' && this.view === 'char') hub.heroShop({ heroes: PREMIUM, focus: this.focus, photo: photoOf, owns, coins, gems: storage.gems, busy: this.loading });
+      else if (this.kind === 'shop') hub.shop({ items: ITEMS, tab: this.view, picked: this.picked, owned, worn, coins, gems: storage.gems, photo });
       if (this.kind === 'bag') hub.bag({ items: ITEMS, owned, worn, photo });
-      if (this.kind === 'heroes') hub.heroes({ heroes: HEROES, current: heroById(settings.hero).id, photo: (h) => photos.hero(h.id) });
+      if (this.kind === 'heroes') hub.heroes({ tab: this.view, heroes: HEROES, focus: this.focus, current: heroById(settings.hero).id, photo: photoOf, owns, growth: (id) => storage.growth(id), costume: (id, n) => storage.costumeState(id, n), coins, admin: storage.admin });
       if (this.kind === 'quests') hub.quests({ tab: this.view, list: storage.quests[this.view] });
       if (this.kind === 'records') { const points = storage.ranked.points, t = tier(points); hub.records({ tab: this.view, maps: MAPS.map((m) => ({ map: m, times: storage.times(m.id) })), photo: mapPhoto, board: this._board(), heroPhoto, season: seasonName(), ranked: { ...t, tier: t.name, points } }); }
       if (this.kind === 'event') hub.list('event', { intro: `${EVENT.name}. ${EVENT.text}`, rows: storage.event.prizes.map((p) => ({ icon: p.item ? 'heroes' : p.gems ? 'gem' : 'coin', title: text(p), text: `${p.have}/${p.goal} kotak bintang`, have: p.have, goal: p.goal, dim: p.claimed, acts: [[p.claimed ? 'Diambil' : 'Ambil', 'claimEvent', p.id, p.done && !p.claimed ? 'primary' : '', !p.done || p.claimed]] })), foot: ['Setiap kotak di lintasan ikut dihitung.', ['Balapan', 'queue', 'casual', 'primary']] });
@@ -183,7 +190,7 @@ async function boot() {
       }
       if (this.kind === 'gems') hub.list('gems', { intro: 'Permata didapat dari kenaikan level, prestasi, event, dan hadiah harian. Tidak dijual dengan uang.', rows: [{ icon: 'coin', title: `Tukar ${EXCHANGE.gems} permata`, text: `Dapat ${EXCHANGE.coins} koin`, acts: [['Tukar', 'exchange', undefined, 'primary', storage.gems < EXCHANGE.gems]] }, { icon: 'shop', title: 'Barang permata', text: 'Syal bintang dan lainnya di toko', acts: [['Toko', 'open', 'shop']] }, { icon: 'quests', title: 'Cari permata', text: 'Tiap prestasi memberi 5 permata', acts: [['Misi', 'open', 'quests']] }] });
       if (this.kind === 'friends') hub.friends({ friends: storage.friends, heroPhoto, maps: MAPS, mine: (id) => storage.best(id), code: this.code, note: this.friendNote, asking: this.dropping });
-      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure });
+      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin });
       if (this.kind === 'match') hub.match({ maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
     },
 
@@ -207,7 +214,32 @@ async function boot() {
       audio.chime(on ? 660 : 440, 0.3, 0.2);
       plaza.dress(playerLook(), on); plaza.face(on && itemById(id).slot === 'back'); this._panel();
     },
-    hero(id) { storage.setSetting('hero', id); audio.play('jump', { volume: 0.4 }); plaza.dress(playerLook()); this._panel(); },
+    /** Tampilkan karakter di panggung; model premium diunduh saat pertama kali dilihat. */
+    async _stage(id, hop = true) {
+      const token = (this.stageToken = {});
+      if (heroById(id).premium) { this.loading = true; this._panel(); try { await assets.loadAll([id]); } catch (error) { console.warn(error); this.loading = false; return; } if (this.stageToken !== token) return; }
+      this.loading = false;
+      if (this.place !== 'panel' || this.focus !== id) return;
+      plaza.dress(playerLook(id), hop); plaza.face(false); this._panel();
+    },
+    focusHero(id) { if (!storage.owns(id)) { this.open('shop'); this.pickHero(id); return; } this.focus = id; audio.chime(600, 0.2, 0.15); this._panel(); this._stage(id, false); },
+    pickHero(id) { this.focus = id; audio.chime(600, 0.2, 0.15); this._panel(); this._stage(id); },
+    showHero(id) { this.open('heroes'); this.focusHero(id); },
+    buyHero(pair) {
+      const [id, purse] = pair.split('|');
+      if (this.loading || !storage.buyHero(id, purse)) return;
+      [660, 880, 1100].forEach((f, i) => setTimeout(() => audio.chime(f, 0.5, 0.25), i * 110)); particles.burst(plaza.focus, 26, { lift: 9, speed: 5, size: 1.5, color: 0xffd23e });
+      storage.setSetting('hero', id); plaza.dress(playerLook()); this._panel();
+    },
+    hero(id) { if (!storage.owns(id) || this.loading) return; storage.setSetting('hero', id); audio.play('jump', { volume: 0.4 }); plaza.dress(playerLook()); this._panel(); },
+    upgrade(key) { if (storage.upgrade(this.focus, key)) this._cheer(); this._panel(); },
+    costume(n) { if (this.loading || !storage.wearCostume(this.focus, Number(n))) return; audio.chime(760, 0.4, 0.2); plaza.dress(playerLook(this.focus)); this._panel(); },
+    async enterAdmin() {
+      const ok = await storage.enterAdmin(hub.adminCode);
+      this.accountNote = ok ? 'Akses admin terbuka. Keenam karakter premium masuk ke koleksimu.' : 'Kode admin tidak cocok.';
+      if (ok) this._cheer();
+      if (this.place === 'panel' && this.kind === 'account') this._panel();
+    },
     claim(id) { if (storage.claim(id)) { audio.play('coin', { volume: 0.8 }); particles.burst(plaza.focus, 14, { lift: 7, speed: 4, color: 0xffd23e }); } this._panel(); },
     _cheer() { audio.play('coin', { volume: 0.8 }); particles.burst(plaza.focus, 14, { lift: 7, speed: 4, color: 0xffd23e }); },
     claimEvent(id) { if (storage.claimEvent(id)) this._cheer(); this._panel(); },
@@ -236,7 +268,7 @@ async function boot() {
         await new Promise((done) => setTimeout(done, 60));
         this._outside(); lobby.hide();
         if (choice !== map) await openMap(choice);
-        this.roster = [playerLook()];
+        this.mode = kind; this.roster = [playerLook()];
         while (kind !== 'chase' && this.roster.length < 8) this._addBot();
       } finally { this.busy = false; }
       Object.assign(this, { mode: kind, target, temp: true });
@@ -264,7 +296,7 @@ async function boot() {
       if (!this.sure) { this.sure = true; this._panel(); return; }
       storage.wipe(); this.sure = false; this.accountNote = 'Data pemain sudah dihapus.'; this._reloaded(); this._panel();
     },
-    _reloaded() { for (const [name, value] of Object.entries(settings)) this.apply(name, value); ui.fill(settings); this.roster = []; this.from = 'home'; plaza.dress(playerLook(), false); },
+    _reloaded() { for (const [name, value] of Object.entries(settings)) this.apply(name, value); ui.fill(settings); this.roster = []; this.from = 'home'; const id = settings.hero; if (heroById(id).premium) assets.loadAll([id]).then(() => { if (plaza.group.visible) plaza.dress(playerLook(), false); }); else plaza.dress(playerLook(), false); },
 
     draft(pair) { const [key, value] = pair.split(':'); this.plan[key] = key === 'rivals' ? Number(value) : value; this._panel(); },
 
@@ -292,7 +324,7 @@ async function boot() {
       const next = mapById(settings.map);
       if (next !== map) await this._map(next);
     },
-    _room() { if (this.place === 'room') hub.room({ map, best: storage.best(map.id), roster: this.roster, ready: this.readyLanes, photo: (r) => photos.hero(r.hero), host: settings.name, purse: storage, asking: this.asking }); },
+    _room() { if (this.place === 'room') hub.room({ map, best: storage.best(map.id), roster: this.roster, ready: this.readyLanes, photo: (r) => portrait(r.hero), host: settings.name, purse: storage, asking: this.asking }); },
     _rivals() { return Math.max(0, this.roster.length - 1); },
     _addBot(lane = LANES.find((n) => !this.roster.some((r) => r.lane === n))) { const bot = { ...pickBot(this.roster), lane }; this.roster.push(bot); return bot; },
 
@@ -327,6 +359,7 @@ async function boot() {
       const token = (this.token = {});
       if (withStory) { ui.show('story'); await ui.story(map); if (this.token !== token) return; }
       lobby.hide(); this._outside(); world.visible = true;
+      this.roster[0] = { ...playerLook(), lane: this.roster[0].lane };
       characters = this.roster.map((look) => new Character(physics, assets, engine.scene, look));
       race.setup(characters, SKILL[settings.skill] ?? SKILL.biasa);
       characters[0].avatar.tag.visible = false;
@@ -407,6 +440,7 @@ async function boot() {
       if (event === 'land') { audio.play('land', { volume: 0.5 * volume }); particles.burst(c.position, 5); }
       if (event === 'slide') { audio.play('land', { volume: 0.4 * volume, rate: 0.7 }); particles.burst(c.position, 8); }
       if (event === 'fury') { audio.chime(330, 0.8, 0.3 * volume); particles.burst(c.position, 14, { lift: 6, speed: 5 }); if (mine) ui.flash('FURY!', 'gold'); }
+      if (event === 'sonic') { audio.chime(520, 0.4, 0.25 * volume); particles.burst(c.position, 14, { speed: 7, lift: 2, color: 0xff7a3a }); if (mine) ui.flash('Sonic Dash!', 'small gold'); }
       if (event === 'landing-dash') { audio.chime(740, 0.35, 0.22 * volume); particles.burst(c.position, 12, { speed: 6, lift: 2, color: 0x9ff0ff }); if (mine) ui.flash('Mendarat kilat!', 'small gold'); }
       if (event === 'grab' && mine) ui.flash('Lompat! Lompat! Lompat!', 'small gold');
       if (event === 'tap') audio.play('land', { volume: 0.3 * volume, rate: 1.6 });
@@ -482,7 +516,7 @@ async function boot() {
   game.menu();
   plaza.frame(engine.camera, 10, true, false);
   engine.start();
-  window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui };
+  window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui, assets, photos };
 }
 
 boot().catch((error) => {

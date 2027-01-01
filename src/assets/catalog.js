@@ -12,6 +12,13 @@ export const CATALOG = {
   neko: runner('neko'),
   haru: runner('haru'),
   fumi: runner('fumi'),
+  // Pelari premium, dirakit oleh tools/build_premium.py dan baru diunduh saat dilihat di toko atau dipakai
+  evan: runner('evan'),
+  luna: runner('luna'),
+  raven: runner('raven'),
+  mira: runner('mira'),
+  kai: runner('kai'),
+  elly: runner('elly'),
   dust: {
     local: 'platform/dust.glb',
     cdn: 'https://cdn.jsdelivr.net/gh/KenneyNL/Starter-Kit-3D-Platformer@3fa8a04b1c01ab23db43123d4ce814a34c3fc7f0/models/dust.glb',

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { dress } from './Wardrobe.js';
+import { CLOTH } from './cloth.js';
+import { COSTUMES } from './growth.js';
 import { Animator } from '../animation/Animator.js';
 
 const clipCache = new Map(), materialCache = new Map();
@@ -9,7 +11,7 @@ ramp.needsUpdate = true;
 
 /** Wujud pelari: model anime, garis tepi, animasi, dan papan nama. Dipakai di lobi maupun di lintasan. */
 export class Avatar {
-  constructor(assets, scene, { hero, name, bot, tint, color, worn }) {
+  constructor(assets, scene, { hero, name, bot, tint, color, worn, costume = 0 }) {
     this.root = new THREE.Group();
     this.tilt = new THREE.Group();
     this.tilt.position.y = 0.9;
@@ -17,7 +19,7 @@ export class Avatar {
     this.model.position.y = -0.9;
     let skin;
     this.model.traverse((o) => { if (o.isSkinnedMesh) skin = o; });
-    const { body, line } = materials(hero, tint, skin.material);
+    const { body, line } = materials(hero, tint, skin.material, costume);
     this.skin = skin;
     skin.material = body;
     skin.frustumCulled = false;
@@ -50,10 +52,34 @@ export class Avatar {
   }
 }
 
-function materials(hero, tint, source) {
-  const key = `${hero}|${tint}`;
+/** Kostum: hanya bagian kain pada gambar pelari yang diganti warnanya; kulit, rambut, dan wajah tetap. */
+function recolor(map, cloth, { hue = 0, rich = 1, light = 1, gold = false }) {
+  const canvas = document.createElement('canvas'), { image } = map; canvas.width = image.width; canvas.height = image.height;
+  const g = canvas.getContext('2d', { willReadFrequently: true }), c = new THREE.Color(), hsl = {}; g.drawImage(image, 0, 0);
+  const k = image.width / cloth.size[0], seen = new Map();
+  for (const [x, y, w, h] of cloth.cloth) {
+    const data = g.getImageData(x * k, y * k, w * k, h * k), px = data.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const id = ((px[i] >> 2) << 12) | ((px[i + 1] >> 2) << 6) | (px[i + 2] >> 2);
+      let out = seen.get(id);
+      if (!out) {
+        c.setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.LinearSRGBColorSpace).getHSL(hsl, THREE.LinearSRGBColorSpace);
+        if (gold) c.setHSL(0.115 - (1 - hsl.l) * 0.03, 0.35 + hsl.s * 0.5, hsl.l * (hsl.s > 0.25 ? 1.02 : 0.96), THREE.LinearSRGBColorSpace);
+        else c.setHSL((hsl.h + hue + 1) % 1, Math.min(1, hsl.s * rich), Math.min(1, hsl.l * light), THREE.LinearSRGBColorSpace);
+        seen.set(id, (out = [c.r * 255, c.g * 255, c.b * 255]));
+      }
+      px[i] = out[0]; px[i + 1] = out[1]; px[i + 2] = out[2];
+    }
+    g.putImageData(data, x * k, y * k);
+  }
+  const copy = new THREE.CanvasTexture(canvas); copy.flipY = map.flipY; copy.colorSpace = map.colorSpace; copy.wrapS = map.wrapS; copy.wrapT = map.wrapT; copy.anisotropy = 4;
+  return copy;
+}
+
+function materials(hero, tint, source, costume) {
+  const key = `${hero}|${tint}|${costume}`;
   if (!materialCache.has(key)) {
-    const { map } = source;
+    const map = costume ? recolor(source.map, CLOTH[hero], COSTUMES[costume]) : source.map;
     map.anisotropy = 4;
     const shared = { map, alphaTest: 0.45 };
     const body = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp, side: THREE.DoubleSide, color: tint ?? 0xffffff });
@@ -74,7 +100,7 @@ function clips(assets, hero, model) {
       for (const track of copy.tracks) if (track.name === 'hips.position') track.values = track.values.map((v) => v * ratio);
       return copy;
     });
-    list.push(slideClip(hip), climbClip(), poseClip(hip));
+    list.push(slideClip(hip), climbClip(), poseClip(hip, hero));
     clipCache.set(hero, list);
   }
   return clipCache.get(hero);
@@ -104,16 +130,24 @@ function climbClip() {
   ]);
 }
 
-/** Pose penyambut di lobi: tangan terulur ke depan, kepalan semangat, kuda-kuda lebar, napas pelan. */
-function poseClip(hip) {
-  const pose = (k) => ({
+const POSES = {
+  luna: (k) => ({ hips: [0, -0.1, 0.05], spine: [0, 0.06, -0.06], head: [0, 0.1, -0.16 - k * 0.03], rightUpperArm: [0, -0.25, 0.72], rightLowerArm: [0, 0.35, 1.25], leftUpperArm: [0, -0.55, -0.72 - k * 0.04], leftLowerArm: [0, -0.75, 2.1], leftHand: [0, 0, 0.2], leftUpperLeg: [0.12, 0, 0.04], rightUpperLeg: [0.02, 0, -0.08], leftLowerLeg: [1.35 + k * 0.06, 0, 0], rightLowerLeg: [0.03, 0, 0], rightFoot: [0, -0.2, 0.05] }),
+  raven: (k) => ({ hips: [0, 0.06, 0], spine: [-0.03, 0, 0], chest: [-0.05 - k * 0.03, 0, 0], head: [0.1, -0.06, 0.03], rightUpperArm: [0.1, 0.5, 0.98], rightLowerArm: [0, 1.9, 0.62], leftUpperArm: [0.1, -0.62, -0.92], leftLowerArm: [0, -1.9, -0.5], leftUpperLeg: [0, 0.15, 0.17], rightUpperLeg: [0, -0.15, -0.17], leftFoot: [0, 0.2, -0.15], rightFoot: [0, -0.2, 0.15] }),
+  mira: (k) => ({ hips: [0, 0.16, -0.05], spine: [0, -0.06, 0.05], head: [0.02, 0.06, 0.1 + k * 0.02], rightUpperArm: [0, 0.45, 0.62], rightLowerArm: [0, 0.7, -2.25 - k * 0.04], leftUpperArm: [0, 0, -0.98 - k * 0.03], leftLowerArm: [0, -0.15, 0], leftHand: [0, 0, 0.2], leftUpperLeg: [-0.12, 0.05, -0.03], rightUpperLeg: [0.05, -0.1, -0.02], leftLowerLeg: [0.2, 0, 0], leftFoot: [0, 0.15, 0] }),
+  kai: (k) => ({ hips: [0, -0.12, 0.04], spine: [0, 0.06, -0.04], chest: [-0.03 - k * 0.02, 0, 0], head: [0, 0.1, -0.08], leftUpperArm: [0, -0.35, 0.28 + k * 0.03], leftLowerArm: [0, -0.5, 2.0], leftHand: [0, 0, 0.5], rightUpperArm: [0.05, -0.2, 0.98], rightLowerArm: [0, 0.5, 0.62], leftUpperLeg: [-0.06, 0.2, 0.2], rightUpperLeg: [0, -0.1, -0.1], leftLowerLeg: [0.1, 0, 0], leftFoot: [0, 0.25, -0.15], rightFoot: [0, -0.15, 0.1] }),
+  elly: (k) => ({ hips: [0, -0.1, 0.07], spine: [0, 0.08, -0.05], head: [0, -0.08, -0.17 - k * 0.03], leftUpperArm: [0, -0.8, 0.26 + k * 0.06], leftLowerArm: [0, -0.2, 0.1], leftHand: [-0.5, 0, 0.15 + k * 0.12], rightUpperArm: [0, 0.1, 0.85 + k * 0.04], rightLowerArm: [0, 0.35, -0.12], rightHand: [0, 0, -0.12], rightUpperLeg: [0, 0, -0.12], leftUpperLeg: [-0.05, 0.1, 0.18], leftLowerLeg: [0.5, 0, 0], rightFoot: [0, -0.15, 0.1] }),
+};
+
+/** Pose penyambut di lobi, khas untuk tiap pelari premium. */
+function poseClip(hip, hero) {
+  const pose = POSES[hero] ?? ((k) => ({
     hips: [0, 0.12, -0.05], spine: [0.02 + k * 0.015, -0.1, 0.06], chest: [-0.03 - k * 0.03, -0.12, 0.05], head: [-0.03 + k * 0.03, 0.14, 0.13 + k * 0.02],
     rightUpperArm: [0, 0.95 + k * 0.03, -0.2 - k * 0.05], rightLowerArm: [0, 0.22, -0.04], rightHand: [-0.5, 0.1, -0.2],
     leftUpperArm: [0.15, -0.25, -1.12 - k * 0.04], leftLowerArm: [0, -0.7, 2.25 + k * 0.05], leftHand: [0, 0, 0.25], leftUpperLeg: [-0.1, 0.1, 0.26], rightUpperLeg: [-0.22, -0.15, -0.34], leftLowerLeg: [0.12, 0, 0], rightLowerLeg: [0.18, 0, 0], leftFoot: [0, 0.3, -0.2], rightFoot: [0.03, -0.35, 0.28],
-  });
+  })), low = POSES[hero] ? 0.985 : 0.945;
   const a = pose(0), b = pose(1), q = (e) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...e)).toArray();
   const tracks = Object.keys(a).map((bone) => new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, [0, 1.1, 2.2], [...q(a[bone]), ...q(b[bone]), ...q(a[bone])]));
-  tracks.push(new THREE.VectorKeyframeTrack('hips.position', [0, 1.1, 2.2], [0, hip * 0.945, 0, 0, hip * 0.935, 0, 0, hip * 0.945, 0]));
+  tracks.push(new THREE.VectorKeyframeTrack('hips.position', [0, 1.1, 2.2], [0, hip * low, 0, 0, hip * (low - 0.01), 0, 0, hip * low, 0]));
   return new THREE.AnimationClip('Pose', 2.2, tracks);
 }
 

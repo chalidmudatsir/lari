@@ -1,7 +1,9 @@
 import { $, element, formatTime } from './dom.js';
 import { icon, logo } from './icons.js';
+import { ATTRIBUTES, COSTUMES, MASTERY, MAX_LEVEL, PASSIVES, PASSIVE_LEVEL, UPGRADE_CAP, UPGRADE_COST, UPGRADE_EVERY, masteryOf, rankOf, upgradePoints } from '../character/growth.js';
 
 const TITLES = { shop: 'Toko', bag: 'Tas', heroes: 'Karakter', quests: 'Misi', records: 'Peringkat', account: 'Akun', match: 'Room Sendiri', friends: 'Teman', gems: 'Permata', event: 'Event', calendar: 'Hadiah Harian', mail: 'Pesan', news: 'Pemberitahuan' };
+const SHOP_TABS = [['char', 'Karakter'], ['head', 'Kepala'], ['back', 'Punggung'], ['trail', 'Jejak']];
 const SLOTS = { head: 'Kepala', back: 'Punggung', trail: 'Jejak lari' };
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const symbol = (name) => { const t = document.createElement('template'); t.innerHTML = icon(name); return t.content.firstChild; };
@@ -53,7 +55,10 @@ export class Hub {
     $('panelTitle').textContent = TITLES[kind];
     $('panelTabs').hidden = !tabs.length;
     if (tabs.length) $('panelTabs').replaceChildren(...choice('tab', tabs, tab).children);
+    const slid = $('panelBody').querySelector('.strip')?.scrollLeft ?? 0;
     $('panelBody').replaceChildren(...body);
+    const strip = $('panelBody').querySelector('.strip');
+    if (strip) { strip.scrollLeft = slid; const on = strip.querySelector('[aria-pressed=true]'); if (on && (on.offsetLeft < strip.scrollLeft || on.offsetLeft + on.offsetWidth > strip.scrollLeft + strip.clientWidth)) strip.scrollLeft = on.offsetLeft - 20; }
     $('panelBody').scrollTop = same ? scroll : 0;
     $('panelFoot').replaceChildren(...foot);
     $('panelFoot').hidden = !foot.length;
@@ -62,7 +67,7 @@ export class Hub {
   shop({ items, tab, picked, owned, worn, coins, gems, photo }) {
     const list = items.filter((i) => i.slot === tab), item = items.find((i) => i.id === picked), has = item && owned.includes(item.id), short = item ? (item.gems ? item.gems - gems : item.price - coins) : 0;
     this.open('shop', {
-      tabs: Object.entries(SLOTS), tab,
+      tabs: SHOP_TABS, tab,
       body: [element('div', { className: 'goods' }, ...list.map((i) => {
         const b = button([image(photo(i)), element('span', { text: i.name }), element('small', { text: owned.includes(i.id) ? 'Punyamu' : i.event ? 'Hadiah event' : price(i) })], 'pick', i.id);
         b.setAttribute('aria-pressed', i.id === picked);
@@ -88,12 +93,64 @@ export class Hub {
     });
   }
 
-  heroes({ heroes, current, photo }) {
-    this.open('heroes', { body: [element('div', { className: 'goods' }, ...heroes.map((h) => {
-      const b = button([image(photo(h)), element('span', { text: h.name }), element('small', { text: h.about })], 'hero', h.id);
-      b.setAttribute('aria-pressed', h.id === current);
+  /** Deretan foto karakter yang bisa digeser. */
+  #strip(heroes, { act, focus, photo, owns, note }) {
+    return element('div', { className: 'strip' }, ...heroes.map((h) => {
+      const has = owns(h.id), b = button([image(photo(h)), element('span', { text: h.name }), element('small', { text: note(h, has) })], act, h.id, has ? '' : 'locked');
+      if (h.icon) { const mark = symbol(h.icon); mark.classList.add('mark'); b.append(mark); }
+      b.setAttribute('aria-pressed', h.id === focus);
       return b;
-    }))] });
+    }));
+  }
+
+  /** Lima statistik; tambahan dari upgrade digambar dengan warna berbeda. */
+  #stats(hero, growth, side) {
+    return element('ul', { className: 'stats' }, ...ATTRIBUTES.map(([key, name]) => {
+      const base = hero.stats[key], extra = (growth?.up[key] ?? 0) * 0.5, bar = element('i'), plus = element('u'), track = element('div', { className: 'meter' }, bar, plus);
+      bar.style.width = `${(base / 11) * 100}%`; plus.style.width = `${(extra / 11) * 100}%`;
+      return element('li', {}, element('span', { text: name }), track, element('b', { text: String(base + extra).replace('.', ',') }), ...(side ? [side(key)] : []));
+    }));
+  }
+  #passive(hero, level) {
+    if (!hero.passive) return element('p', { text: 'Serba rata dan tanpa skill pasif. Jumlah statistiknya sama dengan karakter premium.' });
+    const { name, text } = PASSIVES[hero.passive], open = level >= PASSIVE_LEVEL;
+    return element('div', { className: 'passive' }, symbol(open ? hero.icon : 'lock'), element('div', {}, element('b', { text: name }), element('small', { text: open ? text : `${text} Terbuka di Lv. ${PASSIVE_LEVEL}.` })));
+  }
+
+  /** Toko karakter premium: bayar dengan koin atau permata. */
+  heroShop({ heroes, focus, photo, owns, coins, gems, busy }) {
+    const hero = heroes.find((h) => h.id === focus), has = hero && owns(hero.id);
+    this.open('shop', {
+      tabs: SHOP_TABS, tab: 'char',
+      body: [this.#strip(heroes, { act: 'pickHero', focus, photo, owns, note: (h, mine) => (mine ? 'Punyamu' : 'Premium') }),
+        ...(hero ? [element('div', { className: 'who' }, element('h3', { text: hero.name }), element('small', { text: busy ? 'Memuat…' : hero.about })), this.#passive(hero, PASSIVE_LEVEL), this.#stats(hero)]
+          : [element('p', { text: 'Jumlah statistik semua karakter sama, 40. Premium beda gaya main, bukan lebih kuat.' })])],
+      foot: !hero ? [element('p', { text: 'Ketuk karakter untuk mencobanya di panggung.' })]
+        : has ? [element('p', { text: `${hero.name} sudah kamu miliki.` }), button('Lihat', 'showHero', hero.id, 'primary')]
+          : [Object.assign(button([symbol('coin'), hero.price.coins.toLocaleString('id-ID')], 'buyHero', `${hero.id}|coins`, 'primary pay'), { disabled: coins < hero.price.coins }), element('p', { text: coins < hero.price.coins && gems < hero.price.gems ? 'Saldo belum cukup' : 'atau' }), Object.assign(button([symbol('gem'), String(hero.price.gems)], 'buyHero', `${hero.id}|gems`, 'primary pay'), { disabled: gems < hero.price.gems })],
+    });
+  }
+
+  /** Koleksi karakter dan perkembangannya. */
+  heroes({ tab, heroes, focus, current, photo, owns, growth, costume, coins, admin }) {
+    const hero = heroes.find((h) => h.id === focus), g = growth(focus), rank = rankOf(g.xp), mastery = masteryOf(g.mastery), points = upgradePoints(g);
+    const head = element('div', { className: 'who' }, element('h3', { text: hero.name }), element('b', { text: `Lv. ${rank.level}` }), meter(rank.xp, rank.need), element('small', { text: rank.level === MAX_LEVEL ? 'Maksimal' : `${rank.xp}/${rank.need}` }));
+    const views = {
+      skill: () => [this.#passive(hero, rank.level), this.#stats(hero, g)],
+      up: () => [element('p', { text: `${points} poin upgrade. Kamu dapat 1 poin tiap ${UPGRADE_EVERY} level, biayanya ${UPGRADE_COST} koin, dan batasnya ${UPGRADE_CAP} per atribut. Tidak dihitung di Balap Peringkat.` }), this.#stats(hero, g, (key) => {
+        const n = g.up[key] ?? 0, b = button(n >= UPGRADE_CAP ? 'Penuh' : '+0,5', 'upgrade', key, points && n < UPGRADE_CAP ? 'primary' : ''); b.disabled = !points || n >= UPGRADE_CAP || coins < UPGRADE_COST; b.setAttribute('aria-label', `Upgrade ${key}`); return b;
+      })],
+      look: () => [element('p', { text: 'Kostum hanya mengganti tampilan, tidak menambah statistik.' }), element('div', { className: 'goods' }, ...COSTUMES.map((c, n) => {
+        const state = costume(focus, n), b = button([element('i', { className: `dye d${n}` }), element('span', { text: c.name }), element('small', { text: g.costume === n ? 'Dipakai' : { on: 'Pakai', buy: `${c.price} koin`, level: `Lv. ${c.level}`, mastery: `Mastery ${MASTERY[c.mastery]?.name}` }[state] })], 'costume', n);
+        b.setAttribute('aria-pressed', g.costume === n); b.disabled = state === 'level' || state === 'mastery' || (state === 'buy' && coins < c.price); return b;
+      })), element('div', { className: 'row' }, button('Buka Tas', 'open', 'bag'), button('Aksesori di toko', 'open', 'shop'))],
+      mastery: () => [element('p', { text: `Mastery ${mastery.name}, ${g.mastery} poin. Juara memberi 5 poin, tanpa jatuh menambah 1.` }), element('ul', { className: 'rows' }, ...MASTERY.slice(1).map((m, i) => element('li', { className: mastery.rank > i ? 'mine' : '' }, symbol(mastery.rank > i ? 'tick' : 'crown'), element('div', {}, element('span', { text: m.name }), meter(Math.min(g.mastery, m.at), m.at), element('small', { text: `${Math.min(g.mastery, m.at)}/${m.at}. Hadiah ${m.coins} koin${m.gems ? ` + ${m.gems} permata` : ''}${COSTUMES.some((c) => c.mastery === i + 1) ? ' + kostum Emas' : ''}` })))))],
+    };
+    this.open('heroes', {
+      tabs: [['skill', 'Skill'], ['up', 'Upgrade'], ['look', 'Kostum'], ['mastery', 'Mastery']], tab,
+      body: [this.#strip(heroes, { act: 'focusHero', focus, photo, owns, note: (h, mine) => (!mine ? 'Di toko' : h.id === current ? 'Dipakai' : `Lv. ${rankOf(growth(h.id).xp).level}`) }), head, ...views[tab]()],
+      foot: [element('p', { text: admin ? 'Akses admin: semua karakter terbuka.' : hero.premium ? 'Karakter premium' : 'Karakter gratis' }), Object.assign(button(focus === current ? 'Dipakai' : 'Pakai', 'hero', focus, 'primary'), { disabled: focus === current })],
+    });
   }
 
   quests({ tab, list }) {
@@ -148,7 +205,7 @@ export class Hub {
   }
   get friendCode() { return $('friendCode').value; }
 
-  account({ name, level, stats, since, note = '', code = '', sure }) {
+  account({ name, level, stats, since, note = '', code = '', sure, admin }) {
     const field = element('input'), area = element('textarea');
     Object.assign(field, { id: 'accountName', value: name, maxLength: 12, autocomplete: 'off' });
     Object.assign(area, { id: 'saveCode', value: code, rows: 2, placeholder: 'Tempel kode simpanan di sini', spellcheck: false });
@@ -166,9 +223,13 @@ export class Hub {
       element('p', { text: `Tersimpan di peramban ini sejak ${new Date(`${since}T12:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}. Untuk pindah perangkat, salin kodenya lalu pulihkan di sana.` }),
       area, element('div', { className: 'row' }, button('Salin kode', 'copyCode'), button('Pulihkan', 'restore')),
       element('p', { className: 'note', text: note }),
+      element('h3', { text: 'Admin' }),
+      ...(admin ? [element('p', { text: 'Akses admin aktif. Semua karakter premium ada di koleksimu.' })] : [this.#adminField(), button('Buka akses admin', 'enterAdmin')]),
       button(sure ? 'Ketuk lagi untuk menghapus semuanya' : 'Hapus data pemain', 'wipe', undefined, 'danger'),
     ] });
   }
+  #adminField() { const f = element('input'); Object.assign(f, { id: 'adminCode', type: 'password', autocomplete: 'off', placeholder: 'Kode admin', maxLength: 40 }); f.setAttribute('aria-label', 'Kode admin'); f.addEventListener('keydown', (e) => e.stopPropagation()); return f; }
+  get adminCode() { return $('adminCode').value; }
   get code() { return $('saveCode').value; }
 
   match({ maps, photo, best, draft, editing }) {

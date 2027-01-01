@@ -1,7 +1,12 @@
 import { levelOf, questsOf, today } from '../progress/Quests.js';
 import { CALENDAR, EVENT, EXCHANGE, MAILS, POINTS, START_POINTS, season, week } from '../progress/Live.js';
 import { ITEMS, itemById } from '../character/Wardrobe.js';
-import { HEROES } from '../character/roster.js';
+import { HEROES, PREMIUM } from '../character/roster.js';
+import { ATTRIBUTES, COSTUMES, MASTERY, PASSIVE_LEVEL, UPGRADE_CAP, UPGRADE_COST, freshGrowth, masteryGain, masteryOf, rankOf, upgradePoints } from '../character/growth.js';
+
+/** Sidik SHA-256 dari kode admin. Kodenya sendiri tidak pernah ditulis di sini. */
+const ADMIN = '45bfe8ecf334a32abef5f34efcd92b98c22f3834c2b38fbcd880f1b4aac8247b';
+const digest = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 const STARTER = ITEMS.filter((i) => i.starter).map((i) => i.id);
 
@@ -9,7 +14,7 @@ const KEY = 'runiverse:v1';
 const number = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? v : fallback);
 const fresh = () => ({
   coins: 300, gems: 20, xp: 0, owned: [...STARTER], worn: { head: STARTER[0] }, best: {}, times: {}, feats: [], since: today(),
-  ranked: { season: season(), points: START_POINTS, races: 0 }, event: { week: week(), count: 0, claimed: [] }, calendar: { day: 0, last: '' }, mail: [], friends: [],
+  ranked: { season: season(), points: START_POINTS, races: 0 }, event: { week: week(), count: 0, claimed: [] }, calendar: { day: 0, last: '' }, mail: [], friends: [], premium: [], growth: {}, admin: '',
   daily: { day: today(), count: {}, claimed: [] },
   stats: { races: 0, wins: 0, podium: 0, clean: 0, falls: 0, boxes: 0, solo: 0, seconds: 0, earned: 0 },
   settings: { quality: 'auto', muted: false, sensitivity: 1, name: 'Pelari', hero: 'fumi', map: 'royal-castle', skill: 'biasa', rivals: 7 },
@@ -45,6 +50,9 @@ function read(saved) {
   if (saved.calendar) d.calendar = { day: number(saved.calendar.day) % CALENDAR.length, last: String(saved.calendar.last ?? '') };
   d.mail = (saved.mail ?? []).filter((id) => MAILS.some((m) => m.id === id));
   d.friends = (saved.friends ?? []).map(card).filter(Boolean).slice(0, 30);
+  d.premium = (saved.premium ?? []).filter((id) => PREMIUM.some((h) => h.id === id));
+  if (typeof saved.admin === 'string') d.admin = saved.admin.slice(0, 40);
+  for (const { id } of HEROES) { const g = saved.growth?.[id]; if (g) d.growth[id] = { xp: number(g.xp), up: Object.fromEntries(ATTRIBUTES.map(([k]) => [k, Math.min(UPGRADE_CAP, Math.floor(number(g.up?.[k])))]).filter(([, n]) => n)), costume: COSTUMES[g.costume] ? g.costume : 0, costumes: (g.costumes ?? []).filter((n) => COSTUMES[n]), mastery: number(g.mastery) }; }
   for (const k of Object.keys(d.stats)) d.stats[k] = number(saved.stats?.[k]);
   for (const k of Object.keys(d.settings)) if (typeof saved.settings?.[k] === typeof d.settings[k]) d.settings[k] = saved.settings[k];
   d.settings.name = d.settings.name.slice(0, 12);
@@ -82,6 +90,49 @@ export class Storage {
 
   /** Terima hadiah berisi koin, permata, atau barang. */
   #give({ coins = 0, gems = 0, item }) { this.#earn(coins); this.data.gems += gems; if (item && !this.data.owned.includes(item)) this.data.owned.push(item); this.#save(); }
+
+  // ---- karakter ----
+  /** Periksa kode admin yang tersimpan; dipanggil sekali saat gim dibuka. */
+  async verify() { this.admin = Boolean(this.data.admin) && (await digest(this.data.admin).catch(() => '')) === ADMIN; if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi'); }
+  async enterAdmin(code) { const text = code.trim().toUpperCase(), ok = (await digest(text).catch(() => '')) === ADMIN; if (ok) { this.data.admin = text; this.admin = true; this.#save(); } return ok; }
+  owns(id) { const hero = HEROES.find((h) => h.id === id); return Boolean(hero) && (!hero.premium || Boolean(this.admin) || this.data.premium.includes(id)); }
+  buyHero(id, purse) {
+    const d = this.data, hero = PREMIUM.find((h) => h.id === id), cost = hero?.price[purse];
+    if (!cost || this.owns(id) || d[purse] < cost) return false;
+    d[purse] -= cost; d.premium.push(id); this.#save();
+    return true;
+  }
+  growth(id) { return this.data.growth[id] ?? freshGrowth(); }
+  #grow(id) { return (this.data.growth[id] ??= freshGrowth()); }
+  upgrade(id, key) {
+    const g = this.#grow(id);
+    if (!this.owns(id) || upgradePoints(g) < 1 || (g.up[key] ?? 0) >= UPGRADE_CAP || this.data.coins < UPGRADE_COST) return false;
+    this.data.coins -= UPGRADE_COST; g.up[key] = (g.up[key] ?? 0) + 1; this.#save();
+    return true;
+  }
+  /** Kostum: 'on' bisa dipakai, 'buy' perlu dibeli, 'level' atau 'mastery' belum terbuka. */
+  costumeState(id, n) {
+    const c = COSTUMES[n], g = this.growth(id);
+    if (c.level) return rankOf(g.xp).level >= c.level ? 'on' : 'level';
+    if (c.mastery) return masteryOf(g.mastery).rank >= c.mastery ? 'on' : 'mastery';
+    return !c.price || g.costumes.includes(n) ? 'on' : 'buy';
+  }
+  wearCostume(id, n) {
+    const g = this.#grow(id), state = this.costumeState(id, n);
+    if (!this.owns(id) || (state !== 'on' && !(state === 'buy' && this.data.coins >= COSTUMES[n].price))) return false;
+    if (state === 'buy') { this.data.coins -= COSTUMES[n].price; g.costumes.push(n); }
+    g.costume = n; this.#save();
+    return true;
+  }
+  /** EXP dan mastery karakter setelah balapan; kenaikan peringkat langsung diberi hadiahnya. */
+  #train(id, { xp, place, runners, falls, done }) {
+    const g = this.#grow(id), before = rankOf(g.xp).level, rank = masteryOf(g.mastery).rank, news = [];
+    g.xp += xp; if (done) g.mastery += masteryGain(place, runners, falls);
+    const level = rankOf(g.xp).level, now = masteryOf(g.mastery).rank, hero = HEROES.find((h) => h.id === id);
+    if (level > before) news.push(`${hero.name} naik ke Lv. ${level}${hero.passive && before < PASSIVE_LEVEL && level >= PASSIVE_LEVEL ? ', skill pasif terbuka' : ''}!`);
+    for (let i = rank + 1; i <= now; i++) { const m = MASTERY[i]; this.#earn(m.coins); this.data.gems += m.gems ?? 0; news.push(`Mastery ${m.name}: +${m.coins} koin${m.gems ? ` dan ${m.gems} permata` : ''}.`); }
+    return news;
+  }
 
   get ranked() { this.#newDay(); return this.data.ranked; }
   /** Ubah poin musim; keluar di tengah balapan dihitung posisi terakhir. */
@@ -154,6 +205,7 @@ export class Storage {
     const gems = (level - before) * 5;
     this.#earn(coins + bonus); d.gems += gems;
     const points = ranked ? this.rank(done ? place : runners) : null;
+    const news = this.#train(this.settings.hero, { xp, place, runners, falls, done });
     let record = false;
     if (done) {
       record = this.best(map) === null || time < this.best(map);
@@ -161,22 +213,24 @@ export class Storage {
       d.times[map] = [...this.times(map), time].sort((a, b) => a - b).slice(0, 5);
     }
     this.#save();
-    return { coins, xp, level: level > before ? level : null, bonus, gems, points, record };
+    return { coins, xp, level: level > before ? level : null, bonus, gems, points, record, news };
   }
 
   /** Kode simpanan: seluruh data pemain sebagai teks, untuk pindah perangkat. */
-  exportCode() { return pack(this.data); }
+  exportCode() { return pack({ ...this.data, admin: '' }); }
 
   importCode(code) {
     try {
       const saved = unpack(code);
       if (!saved?.settings || !saved.stats) return false;
-      this.#replace(read(saved));
+      const data = read(saved); data.admin = this.data.admin;
+      this.#replace(data);
+      if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi');
       return true;
     } catch { return false; }
   }
 
-  wipe() { this.#replace(fresh()); }
+  wipe() { this.#replace(fresh()); this.admin = false; }
 
   /** Objek settings dipakai bersama modul lain, jadi isinya yang diganti, bukan objeknya. */
   #replace(data) { const { settings } = this.data; Object.assign(settings, data.settings); this.data = { ...data, settings }; this.#save(); }

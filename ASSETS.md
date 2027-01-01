@@ -17,3 +17,5 @@ Arena, rintangan, tekstur, lambang bintang, dan musik dibuat khusus untuk proyek
 Pustaka: three.js 0.180.0 (MIT) dan Rapier 0.21.0 (Apache-2.0). Huruf Titan One dan Nunito (SIL OFL 1.1) dari Google Fonts.
 
 Gambar arena di `public/assets/maps` adalah tangkapan layar dari gim ini sendiri, bukan unduhan.
+
+Enam karakter premium (`evan`, `luna`, `raven`, `mira`, `kai`, `elly`) dirakit oleh `tools/build_premium.py`. Wajah dan tubuh dasarnya dari avatar VRoid beta HairSample_Male dan HairSample_Female (CC0); rambut, pakaian, sepatu, dan aksesorinya dibuat dari nol di skrip itu. Foto di `public/assets/portrait` diambil dari model tersebut.
