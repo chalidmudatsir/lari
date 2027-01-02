@@ -7,9 +7,9 @@ import { AssetManager } from './assets/AssetManager.js';
 import { World } from './maps/World.js';
 import { MAPS, mapById } from './maps/index.js';
 import { Character } from './character/Character.js';
-import { BOT_NAMES, FREE_HEROES, HEROES, PREMIUM, heroById, pickBot } from './character/roster.js';
+import { BASIC_HEROES, HEROES, SHOP_HEROES, heroById, pickBot } from './character/roster.js';
 import { COSTUMES, physique } from './character/growth.js';
-import { ITEMS, itemById } from './character/Wardrobe.js';
+import { ITEMS, itemById, NAME_CARD } from './character/Wardrobe.js';
 import { FollowCamera } from './camera/FollowCamera.js';
 import { Lobby } from './lobby/Lobby.js';
 import { Plaza, PLAZA_HEIGHT, PLAZA_LOOK } from './lobby/Plaza.js';
@@ -49,8 +49,7 @@ async function boot() {
     ...act('home', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
     setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
   }, settings);
-  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad', 'copyRules', 'recheck'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
-  hub.onName = call('rename');
+  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad', 'copyRules', 'recheck', 'rename', 'cardShop', 'buyCard'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
   ui.show('loading');
 
   const engine = new Engine(canvas);
@@ -58,7 +57,7 @@ async function boot() {
   let map = mapById(settings.map), world = null, physics = null;
   await Promise.all([
     Physics.ready(),
-    assets.loadAll(['moves', 'dust', 'grass', ...FREE_HEROES.map((h) => h.id), ...(heroById(settings.hero).premium ? [settings.hero] : []), ...map.assets], (p) => ui.progress(p)),
+    assets.loadAll(['moves', 'dust', 'grass', ...BASIC_HEROES.map((h) => h.id), ...(heroById(settings.hero).premium ? [settings.hero] : []), ...map.assets], (p) => ui.progress(p)),
     Promise.all([document.fonts?.load('italic 800 40px Kanit'), document.fonts?.load('700 20px Kanit')]).catch(() => {}),
   ]);
 
@@ -140,7 +139,7 @@ async function boot() {
     const list = [...net.players].filter(([id]) => !only || only.includes(id)), taken = list.map(([, p]) => p.l);
     const players = list.map(([id, p]) => (id === net.me ? { ...playerLook(), id, lane: p.l, host: id === net.meta.host, admin: p.a }
       : { id, lane: p.l, name: String(p.n), hero: heroById(p.h).id, costume: COSTUMES[p.c] ? p.c : 0, worn: wornOf(parse(p.w)), color: COLORS[p.l], tint: null, bot: false, remote: true, host: id === net.meta.host, admin: p.a }));
-    const bots = net.bots.filter((b) => !taken.includes(b.lane)).map((b) => ({ id: `bot${b.lane}`, lane: b.lane, name: String(b.name).slice(0, 12), hero: FREE_HEROES.find((h) => h.id === b.hero)?.id ?? 'fumi', color: COLORS[b.lane], tint: b.tint ? '#b9c4ff' : null, worn: wornOf(b.worn), bot: true, remote: !net.host }));
+    const bots = net.bots.filter((b) => !taken.includes(b.lane)).map((b) => ({ id: `bot${b.lane}`, lane: b.lane, name: String(b.name).slice(0, 12), hero: BASIC_HEROES.find((h) => h.id === b.hero)?.id ?? 'fumi', color: COLORS[b.lane], tint: b.tint ? '#b9c4ff' : null, worn: wornOf(b.worn), bot: true, remote: !net.host }));
     return [...players.sort((a, b) => (b.id === net.me) - (a.id === net.me)), ...bots];
   };
   const loadHeroes = (roster) => assets.loadAll([...new Set(roster.map((l) => l.hero).filter((id) => heroById(id).premium))]);
@@ -188,6 +187,7 @@ async function boot() {
       if (net) this.quit();
       this.place = 'home'; this.from = 'home'; if (this.mode === 'online') this.mode = 'custom';
       this._plaza();
+      if (storage.account) online.readBoard().then((fresh) => { if (fresh && this.place === 'home') this._refresh(); }).catch((e) => console.warn(e));
       plaza.face(false);
       const hero = heroById(settings.hero), heroPhoto = portrait, points = storage.ranked.points, { daily } = storage.quests;
       hub.home({ admin: storage.admin, name: settings.name, photo: heroPhoto(hero.id), level: storage.level, purse: storage, quests: daily, board: this._board(), ranked: { points, tier: tier(points).name }, heroPhoto, badges: this._badges() });
@@ -264,7 +264,7 @@ async function boot() {
     _person() { const x = this.people?.find((p) => p.id === this.chosen); return x ? { ...x, mine: x.id === online.user?.uid } : null; },
     giftSign(value) { this.minus = value === 'minus'; this._panel(); },
     gift(what) {
-      const x = this.people.find((p) => p.id === this.chosen), hero = PREMIUM.find((h) => h.id === what), n = Math.floor(Number(hub.field('giftAmount').replace(/\D/g, '')));
+      const x = this.people.find((p) => p.id === this.chosen), hero = SHOP_HEROES.find((h) => h.id === what), n = Math.floor(Number(hub.field('giftAmount').replace(/\D/g, '')));
       if (!hero && !n) { this.adminNote = 'Isi jumlahnya dulu.'; this._panel(); return; }
       const amount = this.minus ? -n : n, unit = what === 'coins' ? 'koin' : 'permata';
       this._command(async () => { x.gift = await online.give(x.id, hero ? { hero: hero.id } : { [what]: amount }); if (!hero) x[what] = Math.max(0, x[what] + amount); }, hero ? `${hero.name} dikirim ke ${x.name}.` : `${n.toLocaleString('id-ID')} ${unit} ${this.minus ? 'dikurangi dari' : 'dikirim ke'} ${x.name}.`);
@@ -293,7 +293,7 @@ async function boot() {
       this._command(async () => { await online.dissolve(text); this.rooms = (this.rooms ?? []).filter((r) => r.code !== text); }, `Room ${text} dibubarkan.`);
     },
 
-    _post() { if (storage.account) online.postRank({ name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points }); },
+    _post() { if (storage.account && storage.ranked.races) online.postRank({ name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points }); },
 
     async refreshRooms() {
       if (!storage.account || !online.live) return;
@@ -410,7 +410,12 @@ async function boot() {
 
     turn(step) { this.slideAt = (this.slideAt + Number(step) + this.slides.length) % this.slides.length; this.slideClock = clock; hub.slide(this.slides, this.slideAt); },
     slide() { this.slides[this.slideAt].go(); },
-    _board() { return board({ names: BOT_NAMES, heroes: FREE_HEROES, others: online.board, me: { name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points } }); },
+    /** Papan global. `state`: in, loading, out (belum login), nodb, atau packed. */
+    _board() {
+      const { points, races } = storage.ranked, me = races ? { name: settings.name, hero: heroById(settings.hero).id, points } : null, rows = board({ me, others: storage.account ? online.board : [] });
+      const last = rows.at(-1); if (last?.me && online.board.length >= 99) last.place = '100+';
+      return { rows, played: Boolean(me), state: online.packed || !online.configured ? 'packed' : !storage.account ? 'out' : !online.live ? 'nodb' : online.boardReady ? 'in' : 'loading' };
+    },
     _badges() {
       const event = storage.event.prizes.filter((p) => p.done && !p.claimed).length, mail = storage.mails.filter((m) => !m.read).length, calendar = storage.calendar.ready ? 1 : 0, quests = storage.claimable;
       return { quests, mail, calendar, event, news: (quests ? 1 : 0) + (mail ? 1 : 0) + calendar + (event ? 1 : 0) };
@@ -421,7 +426,7 @@ async function boot() {
       if (this.busy || this.readyLanes.size || (kind === 'admin' && !storage.admin)) return;
       if (this.place !== 'panel') this.from = this.place === 'room' ? 'room' : 'home';
       this.place = 'panel';
-      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured || online.failed || ['missing', 'locked'].includes(online.state) ? 'bot' : 'online', quests: 'daily', records: 'season', admin: storage.account ? 'orang' : 'aku' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
+      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured || online.failed || ['missing', 'locked'].includes(online.state) ? 'bot' : 'online', quests: 'daily', records: 'season', admin: storage.account ? 'orang' : 'aku' }[kind], picked: null, sure: false, naming: null, nameNote: '', accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
       if (kind === 'match') this.plan = { map: settings.map, rivals: this.from === 'room' ? this._rivals() : settings.rivals, skill: settings.skill };
       this.netNote = ''; this.adminNote = ''; this.chosen = null;
       this._plaza();
@@ -439,12 +444,13 @@ async function boot() {
       const { owned, worn, coins } = storage.wardrobe, photo = (i) => photos.item(i), heroPhoto = portrait, text = (p) => reward(p, (id) => itemById(id).name);
       hub.purse(storage);
       const owns = (id) => storage.owns(id), photoOf = (h) => portrait(h.id);
-      if (this.kind === 'shop' && this.view === 'char') hub.heroShop({ heroes: PREMIUM, focus: this.focus, photo: photoOf, owns, coins, gems: storage.gems, busy: this.loading });
+      if (this.kind === 'shop' && this.view === 'char') hub.heroShop({ heroes: SHOP_HEROES, focus: this.focus, photo: photoOf, owns, coins, gems: storage.gems, busy: this.loading });
+      else if (this.kind === 'shop' && this.view === 'item') hub.itemShop({ card: NAME_CARD, have: storage.renaming, coins, gems: storage.gems });
       else if (this.kind === 'shop') hub.shop({ items: ITEMS, tab: this.view, picked: this.picked, owned, worn, coins, gems: storage.gems, photo });
-      if (this.kind === 'bag') hub.bag({ items: ITEMS, owned, worn, photo });
+      if (this.kind === 'bag') hub.bag({ cards: storage.renaming.cards, items: ITEMS, owned, worn, photo });
       if (this.kind === 'heroes') hub.heroes({ tab: this.view, heroes: HEROES, focus: this.focus, current: heroById(settings.hero).id, photo: photoOf, owns, growth: (id) => storage.growth(id), costume: (id, n) => storage.costumeState(id, n), coins, admin: storage.admin });
       if (this.kind === 'quests') hub.quests({ tab: this.view, list: storage.quests[this.view] });
-      if (this.kind === 'records') { const points = storage.ranked.points, t = tier(points); hub.records({ tab: this.view, maps: MAPS.map((m) => ({ map: m, times: storage.times(m.id) })), photo: mapPhoto, board: this._board(), heroPhoto, season: seasonName(), ranked: { ...t, tier: t.name, points } }); }
+      if (this.kind === 'records') { const points = storage.ranked.points, t = tier(points); hub.records({ tab: this.view, maps: MAPS.map((m) => ({ map: m, times: storage.times(m.id) })), photo: mapPhoto, board: this._board(), heroPhoto, season: seasonName(), tierOf: (p) => tier(p).name, ranked: { ...t, tier: t.name, points } }); }
       if (this.kind === 'event') hub.list('event', { intro: `${EVENT.name}. ${EVENT.text}`, rows: storage.event.prizes.map((p) => ({ icon: p.item ? 'heroes' : p.gems ? 'gem' : 'coin', title: text(p), text: `${p.have}/${p.goal} kotak bintang`, have: p.have, goal: p.goal, dim: p.claimed, acts: [[p.claimed ? 'Diambil' : 'Ambil', 'claimEvent', p.id, p.done && !p.claimed ? 'primary' : '', !p.done || p.claimed]] })), foot: ['Setiap kotak di lintasan ikut dihitung.', ['Balapan', 'queue', 'casual', 'primary']] });
       if (this.kind === 'calendar') { const { day, ready } = storage.calendar; hub.calendar({ days: CALENDAR, day, ready, text }); }
       if (this.kind === 'mail') hub.list('mail', { rows: storage.mails.map((m) => ({ icon: 'mail', title: m.title, text: m.text, dim: m.read, acts: [[m.read ? 'Dibaca' : text(m) || 'Tandai dibaca', 'readMail', m.id, !m.read && text(m) ? 'primary' : '', m.read]] })) });
@@ -457,8 +463,8 @@ async function boot() {
       }
       if (this.kind === 'gems') hub.list('gems', { intro: 'Permata didapat dari kenaikan level, prestasi, event, dan hadiah harian. Tidak dijual dengan uang.', rows: [{ icon: 'coin', title: `Tukar ${EXCHANGE.gems} permata`, text: `Dapat ${EXCHANGE.coins} koin`, acts: [['Tukar', 'exchange', undefined, 'primary', storage.gems < EXCHANGE.gems]] }, { icon: 'shop', title: 'Barang permata', text: 'Syal bintang dan lainnya di toko', acts: [['Toko', 'open', 'shop']] }, { icon: 'quests', title: 'Cari permata', text: 'Tiap prestasi memberi 5 permata', acts: [['Misi', 'open', 'quests']] }] });
       if (this.kind === 'friends') hub.friends({ friends: storage.friends, heroPhoto, maps: MAPS, mine: (id) => storage.best(id), code: this.code, note: this.friendNote, asking: this.dropping });
-      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, cloud: online.live, packed: online.packed, email: storage.account ? online.user?.email : null } });
-      if (this.kind === 'admin') hub.admin({ tab: this.view, state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !(online.admin && storage.account) ? 'out' : online.live ? 'in' : 'nodb', locked: online.state === 'locked', rules: this.rulesShown && this.rules, note: this.adminNote, people: this.people ?? [], loading: this.adminBusy, person: this._person(), minus: this.minus, sure: this.sure, config: online.config, rooms: this.rooms ?? [], heroes: PREMIUM, photo: (id) => portrait(heroById(id).id), mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
+      if (this.kind === 'account') hub.account({ name: settings.name, renaming: storage.renaming, naming: this.naming, nameNote: this.nameNote, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, cloud: online.live, packed: online.packed, email: storage.account ? online.user?.email : null } });
+      if (this.kind === 'admin') hub.admin({ tab: this.view, state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !(online.admin && storage.account) ? 'out' : online.live ? 'in' : 'nodb', locked: online.state === 'locked', rules: this.rulesShown && this.rules, note: this.adminNote, people: this.people ?? [], loading: this.adminBusy, person: this._person(), minus: this.minus, sure: this.sure, config: online.config, rooms: this.rooms ?? [], heroes: SHOP_HEROES, photo: (id) => portrait(heroById(id).id), mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
       if (this.kind === 'choose' && this.choice) { const row = (d, title, icon, which) => ({ icon, title, text: `Level ${levelOf(d.xp ?? 0).level}, ${(d.coins ?? 0).toLocaleString('id-ID')} koin, ${d.stats?.races ?? 0} balapan`, acts: [['Pakai', 'keep', which, 'primary']] }); hub.list('choose', { intro: 'Akunmu sudah punya data, dan di perangkat ini ada data tamu. Pilih satu untuk dilanjutkan di akunmu.', rows: [row(this.choice.account, 'Data akun Google', 'friends', 'account'), row(this.choice.guest, 'Data tamu di perangkat ini', 'heroes', 'guest')], foot: ['Kalau memilih data tamu, data akun yang lama diganti.'] }); }
       if (this.kind === 'match' && this.view === 'online') hub.online({ state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !storage.account ? 'out' : online.live ? 'in' : 'nodb', rooms: this.rooms ?? [], note: this.netNote, secret: this.secret, mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
       else if (this.kind === 'match') hub.match({ tabs: this.from !== 'room', maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
@@ -547,11 +553,22 @@ async function boot() {
     again() { if (this.mode === 'custom') this.race(); else if (this.mode === 'chase') this.queue('chase', map, this.target); else this.queue(this.mode); },
     leaveRace() {
       if (this.mode === 'online') { if (net) this.netRoom(); else this.home(); return; }
-      if (this.mode === 'ranked' && !this.scored) storage.rank(8);
+      if (this.mode === 'ranked' && !this.scored) { storage.rank(8); this._post(); }
       if (this.mode === 'custom') this.room(); else this.home();
     },
 
-    rename(text) { storage.setSetting('name', text.trim().slice(0, 12) || 'Pelari'); this._post(); this._panel(); },
+    /** Simpan nama baru. Diminta dua kali, karena jatahnya terbatas. */
+    rename() {
+      const name = hub.field('accountName').trim().replace(/\s+/g, ' ').slice(0, 12), { free, ready } = storage.renaming;
+      if (!name || name === settings.name) { this.naming = null; this.nameNote = name ? 'Itu sudah namamu.' : 'Tulis nama barunya dulu.'; this._panel(); return; }
+      if (!ready) { this.nameNote = 'Jatah gratismu sudah terpakai. Beli Kartu Ganti Nama di toko.'; this._panel(); return; }
+      if (this.naming !== name) { this.naming = name; this.nameNote = free ? `Ganti nama menjadi ${name}? Ini satu-satunya yang gratis. Ketuk sekali lagi.` : `Ganti nama menjadi ${name}? Satu kartu akan terpakai. Ketuk sekali lagi.`; this._panel(); return; }
+      this.naming = null;
+      if (storage.rename(name)) { this.nameNote = `Namamu sekarang ${name}.`; this._cheer(); this._post(); online.meAt = 0; this._postMe(); ui.google({ show: online.configured && !online.failed, name: storage.account ? name : '' }); }
+      this._panel();
+    },
+    cardShop() { this.open('shop'); this.tab('item'); },
+    buyCard(purse) { if (storage.buyCard(purse)) this._cheer(); this._panel(); },
     async copyCode() {
       this.code = storage.exportCode(); this.accountNote = await this._copy(this.code, 'Kode tersalin. Simpan di tempat aman.');
       if (this.place === 'panel' && this.kind === 'account') this._panel();

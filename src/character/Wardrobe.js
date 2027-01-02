@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
 /** Barang lemari. Semuanya dirakit dari bentuk sederhana, tanpa unduhan tambahan. */
+/** Kartu sekali pakai untuk mengganti nama. Penggantian pertama gratis. */
+export const NAME_CARD = { id: 'namecard', name: 'Kartu Ganti Nama', coins: 500, gems: 25 };
+
 export const ITEMS = [
   { id: 'goggles', slot: 'head', name: 'Kacamata balap', price: 0, starter: true }, { id: 'starband', slot: 'head', name: 'Bando bintang', event: true },
   { id: 'scarf', slot: 'back', name: 'Syal bintang', gems: 25 },

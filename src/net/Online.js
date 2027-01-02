@@ -105,9 +105,9 @@ export class Online {
   async readBoard() {
     if (!this.user || !this.live || this.now - (this.boardAt ?? 0) < 30000) return false;
     this.boardAt = this.now;
-    const s = await this.f.get(this.f.query(this.at(`rank/${season()}`), this.f.orderByChild('p'), this.f.limitToLast(50))), list = [];
+    const s = await this.f.get(this.f.query(this.at(`rank/${season()}`), this.f.orderByChild('p'), this.f.limitToLast(100))), list = [];
     s.forEach((c) => { const v = c.val(); list.push({ id: c.key, name: v.n, hero: v.h, points: v.p }); });
-    this.board = list.filter((r) => r.id !== this.user.uid);
+    this.board = list.filter((r) => r.id !== this.user.uid); this.boardReady = true;
     return true;
   }
   async postRank({ name, hero, points }) {

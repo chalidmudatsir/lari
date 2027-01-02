@@ -1,6 +1,6 @@
 # RUNIVERSE
 
-Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.9: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tujuh karakter gratis dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
+Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.9: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
 
 ## Menjalankan
 
@@ -41,7 +41,7 @@ Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: 
 
 ### Panel admin
 
-Tombol perisai di lobi hanya muncul untuk admin. Isinya: alat uji akun sendiri, daftar pemain (beri atau kurangi koin dan permata, beri karakter premium, blokir, hapus dari peringkat), pengumuman, koin dobel, tutup main online, dan bubarkan room. Semua perintah ke pemain lain diperiksa oleh `public/database.rules.json`, jadi kalau berkas itu berubah, tempel ulang isinya di Firebase. Selama database belum dibuat, hanya tab Akunku yang aktif.
+Tombol perisai di lobi hanya muncul untuk admin. Isinya: alat uji akun sendiri, daftar pemain (beri atau kurangi koin dan permata, beri karakter, blokir, hapus dari peringkat), pengumuman, koin dobel, tutup main online, dan bubarkan room. Semua perintah ke pemain lain diperiksa oleh `public/database.rules.json`, jadi kalau berkas itu berubah, tempel ulang isinya di Firebase. Selama database belum dibuat, hanya tab Akunku yang aktif.
 
 Tiap HP menghitung pelarinya sendiri dan mengirim posisinya 10 kali per detik; tuan room menjalankan bot dan waktu mulai. Kalau tuan room keluar, pemain lain menggantikannya. Aturan database menjaga tanda admin, data milik orang lain, kendali room, dan lonjakan poin peringkat. Koin, level, dan waktu finis dihitung di perangkat pemain, jadi belum kebal terhadap pemain yang sengaja mengutak-atik gim.
 

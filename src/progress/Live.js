@@ -13,11 +13,9 @@ export const POINTS = [30, 22, 14, 6, -4, -10, -16, -22];
 const TIERS = [[0, 'Perunggu'], [1100, 'Perak'], [1300, 'Emas'], [1550, 'Platina'], [1850, 'Bintang']];
 export const tier = (points) => { const i = TIERS.findLastIndex(([min]) => points >= min); return { name: TIERS[i][1], from: TIERS[i][0], next: TIERS[i + 1]?.[0] ?? null, nextName: TIERS[i + 1]?.[1] }; };
 
-/** Papan musim ini: bot dengan poin yang naik pelan tiap hari, ditambah pemain. */
-export function board({ names, heroes, me, others = [] }) {
-  const key = season(), day = Number(today().slice(8));
-  const bots = names.map((name) => { const h = hash(name + key); return { name, hero: heroes[h % heroes.length].id, points: 960 + (h % 760) + Math.round(day * (1 + (h % 9))), bot: true }; });
-  return [...bots, ...others, { ...me, me: true }].sort((a, b) => b.points - a.points).map((r, i) => ({ ...r, place: i + 1 }));
+/** Papan peringkat global musim ini. Isinya hanya pemain yang sudah balapan peringkat; `me` kosong kalau pemain ini belum. */
+export function board({ me, others = [] }) {
+  return [...others, ...(me ? [{ ...me, me: true }] : [])].sort((a, b) => b.points - a.points || (b.me ? 1 : 0) - (a.me ? 1 : 0)).map((r, i) => ({ ...r, place: i + 1 }));
 }
 
 export const EVENT = {
