@@ -10,7 +10,7 @@ export const featured = (maps) => maps[hash(`arena${today()}`) % maps.length];
 /** Poin peringkat menurut posisi finis di antara delapan pelari. */
 export const START_POINTS = 1000;
 export const POINTS = [30, 22, 14, 6, -4, -10, -16, -22];
-const TIERS = [[0, 'Perunggu'], [1100, 'Perak'], [1300, 'Emas'], [1550, 'Platina'], [1850, 'Bintang']];
+export const TIERS = [[0, 'Perunggu'], [1100, 'Perak'], [1300, 'Emas'], [1550, 'Platina'], [1850, 'Bintang']];
 export const tier = (points) => { const i = TIERS.findLastIndex(([min]) => points >= min); return { name: TIERS[i][1], from: TIERS[i][0], next: TIERS[i + 1]?.[0] ?? null, nextName: TIERS[i + 1]?.[1] }; };
 
 /** Papan peringkat global musim ini. Isinya hanya pemain yang sudah balapan peringkat; `me` kosong kalau pemain ini belum. */

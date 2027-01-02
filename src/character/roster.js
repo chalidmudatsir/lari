@@ -29,18 +29,19 @@ const starter = (h) => !h.price;
 export const HEROES = [...BASIC.filter(starter), ...BASIC.filter((h) => h.price), ...PREMIUM];
 export const BASIC_HEROES = BASIC;
 /** Semua karakter yang dijual di toko. */
-export const SHOP_HEROES = HEROES.filter((h) => h.price);
-export const BOT_NAMES = ['Kirana', 'Bagas', 'Sekar', 'Jaka', 'Laras', 'Wira', 'Melati', 'Arjun', 'Dewi', 'Banyu'];
+export const shopHeroes = () => HEROES.filter((h) => h.price);
+/** Daftar bot. Admin bisa menambah dan menghapusnya; `hero` kosong berarti karakternya acak. */
+export const BOTS = ['Kirana', 'Bagas', 'Sekar', 'Jaka', 'Laras', 'Wira', 'Melati', 'Arjun', 'Dewi', 'Banyu'].map((name) => ({ name }));
 const DOTS = ['#ffe14d', '#ff6f9c', '#67c8ff', '#a8e04f', '#ff9a4d', '#c08cff', '#4fe0c0'];
 
-const sometimes = (slot, chance) => { const list = ITEMS.filter((i) => i.slot === slot); return Math.random() < chance ? list[Math.floor(Math.random() * list.length)].id : undefined; };
+const sometimes = (slot, chance) => { const list = ITEMS.filter((i) => i.slot === slot && !i.off); return Math.random() < chance ? list[Math.floor(Math.random() * list.length)].id : undefined; };
 
 export const heroById = (id) => HEROES.find((h) => h.id === id) ?? HEROES[0];
 
 /** Satu bot baru: nama dan warna yang belum dipakai, pelari yang paling jarang muncul. */
 export function pickBot(roster) {
   const shuffled = (list) => [...list].sort(() => Math.random() - 0.5), used = (key, value) => roster.filter((r) => r[key] === value).length;
-  const name = shuffled(BOT_NAMES).find((n) => !used('name', n)) ?? 'Bot', color = DOTS.find((c) => !used('color', c)) ?? DOTS[0];
-  const hero = shuffled(BASIC).sort((a, b) => used('hero', a.id) - used('hero', b.id))[0].id;
+  const pick = shuffled(BOTS).find((b) => !used('name', b.name)) ?? { name: 'Bot' }, { name } = pick, color = DOTS.find((c) => !used('color', c)) ?? DOTS[0];
+  const hero = pick.hero ?? shuffled(BASIC).sort((a, b) => used('hero', a.id) - used('hero', b.id))[0].id;
   return { name, hero, bot: true, color, tint: used('hero', hero) ? '#b9c4ff' : null, worn: { head: sometimes('head', 0.45), back: sometimes('back', 0.45), trail: sometimes('trail', 0.3) } };
 }

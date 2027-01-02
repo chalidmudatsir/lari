@@ -1,7 +1,7 @@
 import { levelOf, questsOf, today } from '../progress/Quests.js';
 import { CALENDAR, EVENT, EXCHANGE, MAILS, POINTS, START_POINTS, season, week } from '../progress/Live.js';
 import { ITEMS, NAME_CARD, itemById } from '../character/Wardrobe.js';
-import { HEROES, SHOP_HEROES } from '../character/roster.js';
+import { HEROES } from '../character/roster.js';
 import { ATTRIBUTES, COSTUMES, MASTERY, PASSIVE_LEVEL, UPGRADE_CAP, UPGRADE_COST, freshGrowth, masteryGain, masteryOf, rankOf, upgradePoints } from '../character/growth.js';
 
 /** Sidik SHA-256 dari kode admin. Kodenya sendiri tidak pernah ditulis di sini. */
@@ -14,12 +14,14 @@ const KEY = 'runiverse:v1'; // tamu; simpanan akun memakai KEY:uid
 const number = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? v : fallback);
 const fresh = () => ({
   coins: 300, gems: 20, xp: 0, owned: [...STARTER], worn: { head: STARTER[0] }, best: {}, times: {}, feats: [], since: today(),
-  ranked: { season: season(), points: START_POINTS, races: 0 }, event: { week: week(), count: 0, claimed: [] }, calendar: { day: 0, last: '' }, mail: [], friends: [], premium: [], renamed: 0, cards: 0, growth: {}, admin: '', given: { c: 0, g: 0 },
+  ranked: { season: season(), points: START_POINTS, races: 0 }, event: { week: week(), count: 0, claimed: [] }, calendar: { day: 0, last: '' }, mail: [], friends: [], premium: [], renamed: 0, cards: 0, growth: {}, admin: '', staffHero: '', given: { c: 0, g: 0, n: 0, v: 0, p: 0 },
   daily: { day: today(), count: {}, claimed: [] },
   stats: { races: 0, wins: 0, podium: 0, clean: 0, falls: 0, boxes: 0, solo: 0, seconds: 0, earned: 0 },
   settings: { quality: 'auto', muted: false, sensitivity: 1, name: 'Pelari', hero: 'fumi', map: 'royal-castle', skill: 'biasa', rivals: 7 },
 });
 
+/** Barang tambahan admin; tetap disimpan walau daftarnya belum terunduh. */
+const ADDED = /^x-[a-z0-9]{1,12}$/;
 const pack = (value) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))));
 const unpack = (code) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/\s/g, '')), (c) => c.charCodeAt(0))));
 
@@ -37,9 +39,9 @@ function read(saved) {
   if (!saved || typeof saved !== 'object') return d;
   d.coins = number(saved.coins, d.coins); d.xp = number(saved.xp);
   d.gems = number(saved.gems, d.gems);
-  d.owned = [...new Set([...STARTER, ...(saved.owned ?? [])])].filter(itemById);
+  d.owned = [...new Set([...STARTER, ...(saved.owned ?? [])])].filter((id) => itemById(id) || ADDED.test(id));
   d.worn = {};
-  for (const [slot, id] of Object.entries(saved.worn ?? {})) if (d.owned.includes(id) && itemById(id).slot === slot) d.worn[slot] = id;
+  for (const [slot, id] of Object.entries(saved.worn ?? {})) if (d.owned.includes(id) && (itemById(id)?.slot ?? slot) === slot) d.worn[slot] = id;
   for (const [map, time] of Object.entries(saved.best ?? {})) if (number(time)) d.best[map] = time;
   for (const map of Object.keys(d.best)) d.times[map] = (saved.times?.[map] ?? [d.best[map]]).filter((t) => number(t)).slice(0, 5);
   d.feats = (saved.feats ?? []).filter((id) => typeof id === 'string');
@@ -50,9 +52,10 @@ function read(saved) {
   if (saved.calendar) d.calendar = { day: number(saved.calendar.day) % CALENDAR.length, last: String(saved.calendar.last ?? '') };
   d.mail = (saved.mail ?? []).filter((id) => MAILS.some((m) => m.id === id));
   d.friends = (saved.friends ?? []).map(card).filter(Boolean).slice(0, 30);
-  d.premium = (saved.premium ?? []).filter((id) => SHOP_HEROES.some((h) => h.id === id));
+  d.premium = (saved.premium ?? []).filter((id) => HEROES.some((h) => h.id === id));
   d.renamed = Math.floor(number(saved.renamed)); d.cards = Math.floor(number(saved.cards));
-  for (const k of ['c', 'g']) if (Number.isFinite(saved.given?.[k])) d.given[k] = saved.given[k];
+  for (const k of ['c', 'g', 'n', 'v', 'p']) if (Number.isFinite(saved.given?.[k])) d.given[k] = saved.given[k];
+  if (HEROES.some((h) => h.id === saved.staffHero)) d.staffHero = saved.staffHero;
   if (typeof saved.admin === 'string') d.admin = saved.admin.slice(0, 40);
   for (const { id } of HEROES) { const g = saved.growth?.[id]; if (g) d.growth[id] = { xp: number(g.xp), up: Object.fromEntries(ATTRIBUTES.map(([k]) => [k, Math.min(UPGRADE_CAP, Math.floor(number(g.up?.[k])))]).filter(([, n]) => n)), costume: COSTUMES[g.costume] ? g.costume : 0, costumes: (g.costumes ?? []).filter((n) => COSTUMES[n]), mastery: number(g.mastery) }; }
   for (const k of Object.keys(d.stats)) d.stats[k] = number(saved.stats?.[k]);
@@ -79,15 +82,14 @@ export class Storage {
   newest(uid, cloud) { const copy = this.#local(`${KEY}:${uid}`); return [cloud, copy].filter(Boolean).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null; }
   /** Pindah ke akun. Tanpa data lama, kemajuan tamu ikut dibawa lalu simpanan tamu dikosongkan. */
   attach(uid, saved, { admin, name, fromGuest = false }) {
-    const mine = saved, given = saved?.given ?? { c: 0, g: 0 }; // hadiah admin yang sudah pernah masuk ke akun ini
+    const mine = saved, given = { ...fresh().given, ...saved?.given }; // hadiah admin yang sudah pernah masuk ke akun ini
     if (!saved || fromGuest) { saved = this.#local(KEY) ?? {}; try { localStorage.removeItem(KEY); } catch { /* abaikan */ } }
     else if (this.guest) { const d = this.#local(KEY); try { localStorage.setItem(`${KEY}:skip`, String(d.at ?? d.xp)); } catch { /* abaikan */ } }
     const data = read({ ...saved, given }); data.admin = '';
     if (mine?.settings?.name) { data.settings.name = String(mine.settings.name).slice(0, 12); data.renamed = Math.max(data.renamed, number(mine.renamed)); } // nama akun tidak ikut tertukar
     if (data.settings.name === 'Pelari' && name) data.settings.name = name.trim().split(/\s+/)[0].slice(0, 12);
     this.key = `${KEY}:${uid}`; this.account = uid; this.admin = admin;
-    this.#replace(data);
-    if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi');
+    this.#replace(data); this.setAdmin(admin);
   }
   /** Keluar dari akun: kembali ke simpanan tamu. */
   detach() { this.key = KEY; this.account = null; this.admin = false; this.#replace(read(this.#local(KEY))); if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi'); }
@@ -102,9 +104,9 @@ export class Storage {
   setSetting(name, value) { this.data.settings[name] = value; this.#save(); }
 
   get gems() { return this.data.gems; }
-  buy({ id, price, gems, event }) {
-    const d = this.data, purse = gems ? 'gems' : 'coins', cost = gems ?? price;
-    if (event || d.owned.includes(id) || d[purse] < cost) return false;
+  buy({ id, price, gems, event, off }, purse) {
+    const d = this.data, cost = { coins: price, gems }[purse];
+    if (event || off || !cost || d.owned.includes(id) || d[purse] < cost) return false;
     d[purse] -= cost; d.owned.push(id);
     this.#save();
     return true;
@@ -118,13 +120,31 @@ export class Storage {
   async verify(codes) { this.admin = codes && Boolean(this.data.admin) && (await digest(this.data.admin).catch(() => '')) === ADMIN; if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi'); }
   async enterAdmin(code) { const text = code.trim().toUpperCase(), ok = (await digest(text).catch(() => '')) === ADMIN; if (ok) { this.data.admin = text; this.admin = true; this.#save(); } return ok; }
   owns(id) { const hero = HEROES.find((h) => h.id === id); return Boolean(hero) && (!hero.price || Boolean(this.admin) || this.data.premium.includes(id)); }
+  /** Mode admin bisa dinyalakan dan dimatikan; di mode pemain hanya karakter milik sendiri yang bisa dipakai. */
+  setAdmin(on) {
+    this.admin = on; const { hero } = this.settings;
+    if (!this.owns(hero)) { this.data.staffHero = hero; this.setSetting('hero', 'fumi'); return ''; }
+    const last = on ? this.data.staffHero : ''; this.data.staffHero = on ? '' : this.data.staffHero;
+    return last;
+  }
   /** Pasang hadiah dari admin. Yang sudah pernah masuk tidak dihitung dua kali. Mengembalikan keterangannya. */
-  receive({ c = 0, g = 0, h = '' }) {
-    const d = this.data, coins = c - d.given.c, gems = g - d.given.g, heroes = h.split(',').filter((id) => SHOP_HEROES.some((x) => x.id === id) && !d.premium.includes(id));
-    if (!coins && !gems && !heroes.length) return '';
-    d.coins = Math.max(0, d.coins + coins); d.gems = Math.max(0, d.gems + gems); d.given = { c, g }; d.premium.push(...heroes); this.#save();
+  receive({ c = 0, g = 0, h = '', e = {} }) {
+    const d = this.data, coins = c - d.given.c, gems = g - d.given.g, heroes = h.split(',').filter((id) => HEROES.some((x) => x.id === id) && !d.premium.includes(id));
+    const fix = this.#correct(e);
+    if (!coins && !gems && !heroes.length) return fix;
+    d.coins = Math.max(0, d.coins + coins); d.gems = Math.max(0, d.gems + gems); d.given = { ...d.given, c, g }; d.premium.push(...heroes); this.#save();
     const plus = [coins > 0 && `${coins.toLocaleString('id-ID')} koin`, gems > 0 && `${gems.toLocaleString('id-ID')} permata`, ...heroes.map((id) => HEROES.find((x) => x.id === id).name)].filter(Boolean), minus = [coins < 0 && `${(-coins).toLocaleString('id-ID')} koin`, gems < 0 && `${(-gems).toLocaleString('id-ID')} permata`].filter(Boolean);
-    return [plus.length && `Admin memberimu ${plus.join(', ')}.`, minus.length && `Admin mengurangi ${minus.join(' dan ')}.`].filter(Boolean).join(' ');
+    return [plus.length && `Admin memberimu ${plus.join(', ')}.`, minus.length && `Admin mengurangi ${minus.join(' dan ')}.`, fix].filter(Boolean).join(' ');
+  }
+  /** Perubahan nama, level, atau poin dari admin. Tiap perubahan punya waktu, jadi hanya dipasang sekali. */
+  #correct(e) {
+    const d = this.data, done = [], fresh = (k) => e[k] && Number(e[k].i) > d.given[k];
+    if (fresh('n') && typeof e.n.v === 'string' && e.n.v.trim()) { d.settings.name = e.n.v.trim().slice(0, 12); d.given.n = e.n.i; done.push(`nama menjadi ${d.settings.name}`); }
+    if (fresh('v')) { const level = Math.min(999, Math.max(1, Math.floor(number(e.v.v, 1)))); d.xp = (level - 1) * 100 + 20 * (level - 1) * (level - 2); d.given.v = e.v.i; done.push(`level menjadi ${level}`); }
+    if (fresh('p')) { const r = this.ranked; d.given.p = e.p.i; if (today(new Date(e.p.i)).slice(0, 7) === r.season) { r.points = Math.floor(number(e.p.v, START_POINTS)); r.races = Math.max(1, r.races); done.push(`poin peringkat menjadi ${r.points.toLocaleString('id-ID')}`); } }
+    if (!done.length) return '';
+    this.#save();
+    return `Admin mengubah ${done.join(', ')}.`;
   }
   /** Alat uji untuk akun admin sendiri. */
   cheat(kind) {
@@ -137,7 +157,7 @@ export class Storage {
     d.owned = ITEMS.map((i) => i.id); this.#save(); return 'Semua barang toko dan event ada di tasmu.';
   }
   buyHero(id, purse) {
-    const d = this.data, hero = SHOP_HEROES.find((h) => h.id === id), cost = hero?.price[purse];
+    const d = this.data, hero = HEROES.find((h) => h.id === id), cost = hero?.price?.[purse];
     if (!cost || this.owns(id) || d[purse] < cost) return false;
     d[purse] -= cost; d.premium.push(id); this.#save();
     return true;

@@ -1,6 +1,6 @@
 # RUNIVERSE
 
-Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.9: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
+Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 1.0: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
 
 ## Menjalankan
 
@@ -39,9 +39,15 @@ Gim memeriksa database setiap dibuka. Kalau tidak terjangkau, login tetap jalan 
 
 Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: `ADMIN_EMAILS` di `firebase-config.js` dan di `public/database.rules.json`.
 
-### Panel admin
+### Mode admin
 
-Tombol perisai di lobi hanya muncul untuk admin. Isinya: alat uji akun sendiri, daftar pemain (beri atau kurangi koin dan permata, beri karakter, blokir, hapus dari peringkat), pengumuman, koin dobel, tutup main online, dan bubarkan room. Semua perintah ke pemain lain diperiksa oleh `public/database.rules.json`, jadi kalau berkas itu berubah, tempel ulang isinya di Firebase. Selama database belum dibuat, hanya tab Akunku yang aktif.
+Akun di `ADMIN_EMAILS` memilih di layar judul: **Masuk sebagai admin** atau **Masuk sebagai pemain**. Pilihannya juga bisa diganti di menu Akun. Sebagai pemain, panel, karakter gratis, dan badge GM semuanya hilang.
+
+Tombol perisai di lobi membuka panel dengan tab Pemain (edit nama, level, poin, koin, permata, karakter, badge MOD, ban, hapus dari peringkat), Toko, Karakter, Arena, Bot, Umum, Room, dan Akunku.
+
+Nama, harga, label, barang tambahan, dan daftar bot tersimpan di `content` sebagai satu teks dan dibaca semua pemain (`src/backend/Content.js`). Nilai bawaan tetap ada di kode, jadi karakter, barang, atau arena yang ditambahkan ke kode otomatis muncul di panel. Barang tambahan memakai bentuk yang sudah ada dengan warna lain.
+
+Semua perintah ke pemain lain diperiksa oleh `public/database.rules.json`. Kalau berkas itu berubah, tempel ulang isinya di Firebase; panel akan memberi tahu kalau aturannya masih versi lama.
 
 Tiap HP menghitung pelarinya sendiri dan mengirim posisinya 10 kali per detik; tuan room menjalankan bot dan waktu mulai. Kalau tuan room keluar, pemain lain menggantikannya. Aturan database menjaga tanda admin, data milik orang lain, kendali room, dan lonjakan poin peringkat. Koin, level, dan waktu finis dihitung di perangkat pemain, jadi belum kebal terhadap pemain yang sengaja mengutak-atik gim.
 

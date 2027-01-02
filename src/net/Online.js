@@ -26,15 +26,27 @@ export class Online {
     this.packed = Boolean(globalThis.RUNIVERSE_URLS);
     this.configured = Boolean(FIREBASE.apiKey) && !this.packed;
     this.state = 'wait'; // wait, missing, locked, live: keadaan database. Login tetap jalan di semua keadaan
+    this.role = 'player'; this.staff = {}; this.stale = false; // stale: aturan di Firebase masih versi lama
     this.config = {}; this.gift = {}; this.user = null; this.ready = false; this.failed = false; this.offset = 0; this.board = [];
   }
 
   /** Jam server dalam milidetik, supaya semua pemain memakai waktu yang sama. */
   get now() { return Date.now() + this.offset; }
   get live() { return this.state === 'live'; }
-  get admin() { return Boolean(this.user?.emailVerified) && ADMIN_EMAILS.includes(this.user.email?.toLowerCase()); }
+  /** Pemilik gim menurut Gmail-nya. Ia bisa masuk sebagai admin atau sebagai pemain biasa. */
+  get owner() { return Boolean(this.user?.emailVerified) && ADMIN_EMAILS.includes(this.user.email?.toLowerCase()); }
+  get admin() { return this.owner && this.role === 'admin'; }
+  /** Tanda jabatan: gm untuk admin, mod untuk pemain yang ditunjuk. */
+  badge(id) { return id && id === this.user?.uid && this.owner ? (this.admin ? 'gm' : '') : ['gm', 'mod'].includes(this.staff[id]) ? this.staff[id] : ''; }
+  /** Ganti mode pemilik. Tanda GM di papan peringkat dan room ikut menyala atau hilang. */
+  async setRole(role) {
+    this.role = role;
+    if (this.owner && this.live && !this.stale) await (role === 'admin' ? this.f.set(this.at(`staff/${this.user.uid}`), 'gm') : this.f.remove(this.at(`staff/${this.user.uid}`))).catch((e) => console.warn(e));
+  }
+  /** Ban penuh: selama masuk dengan akun ini, gim tidak bisa dimainkan. */
+  get banned() { const { b, u, r } = this.gift; return b && (!u || u > this.now) ? { until: u ?? 0, reason: r ?? '' } : null; }
 
-  async start(onUser, { config, gift }) {
+  async start(onUser, { config, gift, content }) {
     if (!this.configured) return;
     try {
       const load = (name) => import(/* @vite-ignore */ `${SDK}${name}.js`), [app, auth, state] = await Promise.all([load('app'), load('auth'), probe()]);
@@ -45,10 +57,12 @@ export class Online {
         this.f = db; this.db = db.getDatabase(main);
         db.onValue(this.at('.info/serverTimeOffset'), (s) => { this.offset = s.val() ?? 0; });
         db.onValue(this.at('config'), (s) => { this.config = s.val() ?? {}; config(); }, (e) => console.warn(e));
+        db.onValue(this.at('content/j'), (s) => { let v = null; try { v = JSON.parse(s.val() ?? 'null'); } catch { /* isi rusak: pakai bawaan */ } content(v); }, () => { this.stale = true; config(); });
       }
       this.state = state; config();
       auth.onAuthStateChanged(this.auth, (user) => {
-        this.user = user; this.ready = true; this.unwatch?.(); this.unwatch = null; this.gift = {};
+        this.user = user; this.ready = true; this.unwatch?.(); this.unwatch = null; this.unstaff?.(); this.unstaff = null; this.gift = {}; this.staff = {}; this.role = 'player';
+        if (user && db) this.unstaff = db.onValue(this.at('staff'), (s) => { this.staff = s.val() ?? {}; config(); }, () => { this.stale = true; });
         // Hadiah dari admin dipasang setelah simpanan akun selesai dimuat (lihat onUser)
         this.watchGift = () => { if (!db) return; this.watchGift = null; this.unwatch = db.onValue(this.at(`gift/${user.uid}`), (s) => { this.gift = s.val() ?? {}; if (s.exists()) gift(this.gift); }, (e) => console.warn(e)); };
         onUser(user);
@@ -66,7 +80,12 @@ export class Online {
   async signOut() { await this.flush(); await this.a.signOut(this.auth); }
 
   // ---- simpanan akun ----
-  async load() { if (!this.live) return null; const s = await this.f.get(this.at(`users/${this.user.uid}`)); return s.exists() ? JSON.parse(s.val().j) : null; }
+  async load() {
+    if (!this.live) return null;
+    const [s, gift] = await Promise.all([this.f.get(this.at(`users/${this.user.uid}`)), this.f.get(this.at(`gift/${this.user.uid}`))]);
+    this.gift = gift.val() ?? {};
+    return s.exists() ? JSON.parse(s.val().j) : null;
+  }
   /** Simpan ke akun, digabung tiap beberapa detik supaya hemat kuota. */
   save(data) { if (!this.user || !this.live) return; this.pending = data; this.timer ??= setTimeout(() => this.flush(), 3000); }
   async flush() {
@@ -78,7 +97,7 @@ export class Online {
 
   // ---- panel admin; semua izinnya diperiksa lagi oleh database.rules.json ----
   /** Main online tertutup untuk pemain ini: diblokir, atau sedang ditutup admin untuk semua orang. */
-  get barred() { return !this.live ? 'Main online belum siap. Coba lagi nanti.' : this.gift.b ? 'Akunmu diblokir admin dari main online.' : this.config.closed && !this.admin ? 'Main online sedang ditutup sementara oleh admin.' : ''; }
+  get barred() { return !this.live ? 'Main online belum siap. Coba lagi nanti.' : this.banned ? 'Akunmu diblokir admin.' : this.config.closed && !this.admin ? 'Main online sedang ditutup sementara oleh admin.' : ''; }
   /** Ringkasan pemain untuk daftar di panel admin. Tanpa alamat email. */
   async postMe({ name, hero, level, points, coins, gems }) {
     if (!this.user || !this.live || this.now - (this.meAt ?? 0) < 20000) return;
@@ -91,12 +110,25 @@ export class Online {
     return list;
   }
   /** Hadiah ditulis sebagai jumlah total; gim pemain memasang selisihnya sekali saja. */
-  async give(id, { coins = 0, gems = 0, hero, block }) {
+  async give(id, { coins = 0, gems = 0, hero, ban, edit }) {
     const old = (await this.f.get(this.at(`gift/${id}`))).val() ?? {};
-    const next = { c: (old.c ?? 0) + coins, g: (old.g ?? 0) + gems, h: [...new Set([...(old.h ?? '').split(','), hero].filter(Boolean))].join(','), b: block ?? old.b ?? false, t: this.f.serverTimestamp() };
+    const next = { c: (old.c ?? 0) + coins, g: (old.g ?? 0) + gems, h: [...new Set([...(old.h ?? '').split(','), hero].filter(Boolean))].join(','), b: old.b ?? false, ...(old.b ? { r: old.r ?? null, u: old.u ?? null } : {}), ...(old.e ? { e: old.e } : {}), t: this.f.serverTimestamp() };
+    if (ban !== undefined) Object.assign(next, { b: Boolean(ban), r: ban ? ban.reason || null : null, u: ban && ban.days ? Math.round(this.now + ban.days * 864e5) : null });
+    if (edit) next.e = { ...next.e, ...Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, { v, i: this.f.serverTimestamp() }])) };
     await this.f.set(this.at(`gift/${id}`), next);
-    return next;
+    return (await this.f.get(this.at(`gift/${id}`))).val() ?? {};
   }
+  /** Ubah nama, level, atau poin pemain: lewat hadiah untuk gimnya, dan langsung di daftar serta papan peringkat. */
+  async edit(person, change) {
+    const gift = await this.give(person.id, { edit: change }), { name = person.name, points } = { name: change.n, points: change.p };
+    if (change.n || change.v || change.p !== undefined) await this.f.update(this.at(`people/${person.id}`), { ...(change.n ? { n: change.n } : {}), ...(change.v ? { v: change.v } : {}), ...(change.p !== undefined ? { p: change.p } : {}) });
+    const at = this.at(`rank/${season()}/${person.id}`), old = (await this.f.get(at)).val();
+    if (points !== undefined || (old && change.n)) await this.f.set(at, { n: name, h: person.hero, p: points ?? old.p, t: this.f.serverTimestamp() });
+    this.boardAt = 0;
+    return gift;
+  }
+  async setMod(id, on) { await (on ? this.f.set(this.at(`staff/${id}`), 'mod') : this.f.remove(this.at(`staff/${id}`))); }
+  async saveContent(data) { await this.f.set(this.at('content'), { j: JSON.stringify(data), t: this.f.serverTimestamp() }); }
   async setConfig(change) { await this.f.set(this.at('config'), { info: '', double: false, closed: false, ...this.config, ...change, t: this.f.serverTimestamp() }); }
   async dissolve(code) { await this.f.remove(this.at(`rooms/${code}`)); await this.f.remove(this.at(`open/${code}`)); }
   async unrank(id) { await this.f.remove(this.at(`rank/${season()}/${id}`)); this.boardAt = 0; }

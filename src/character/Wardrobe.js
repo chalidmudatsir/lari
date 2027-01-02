@@ -60,12 +60,30 @@ function wings(g, kind, colors, size) {
 }
 
 /** Satu barang berdiri sendiri, untuk foto di toko dan tas. */
-export function showpiece(id) { const g = new THREE.Group(); BUILD[id](g, 0.3); return g; }
+export function showpiece(id) { const g = new THREE.Group(); build(id, g, 0.3); return g; }
+
+/** Rakit barang. Barang tambahan dari admin memakai bentuk yang sudah ada dengan warna utama lain. */
+function build(id, g, arg) {
+  const item = itemById(id), shape = BUILD[item?.base ?? id];
+  if (!shape) return false;
+  shape(g, arg);
+  if (!item?.tone) return true;
+  const all = item.base === 'fairy' || item.base === 'angel'; let main = null, n = 0;
+  g.traverse((o) => { if (o.isMesh) main ??= o.material.color.getHex(); });
+  if (item.base === 'goggles') main = 0xffb62e;
+  const tone = new THREE.Color(item.tone), near = new THREE.Color(main);
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    const c = o.material.color, same = Math.abs(c.r - near.r) + Math.abs(c.g - near.g) + Math.abs(c.b - near.b) < 0.5;
+    if (all || same) o.material = paint(tone.clone().lerp(new THREE.Color(0xffffff), all ? Math.min(0.5, (n++ % 4) * 0.16) : 0).getHex(), o.material.side === THREE.DoubleSide);
+  });
+  return true;
+}
 
 /** Pasang barang ke tulang kepala dan punggung; mengembalikan sayap yang perlu dikepakkan. */
 export function dress(model, skin, worn = {}) {
   const wings = [];
-  const attach = (bone, id, arg, place) => { if (!BUILD[id]) return; const g = new THREE.Group(); BUILD[id](g, arg); place?.(g); bone.add(g); g.traverse((o) => { if (o.userData.flap) wings.push(o); }); };
+  const attach = (bone, id, arg, place) => { const g = new THREE.Group(); if (!build(id, g, arg)) return; place?.(g); bone.add(g); g.traverse((o) => { if (o.userData.flap) wings.push(o); }); };
   const head = model.getObjectByName('head'), back = model.getObjectByName('upperChest');
   let y = 0; for (let b = head; b && b !== model; b = b.parent) y += b.position.y;
   skin.geometry.boundingBox ?? skin.geometry.computeBoundingBox();

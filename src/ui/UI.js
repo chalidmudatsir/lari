@@ -6,7 +6,7 @@ export class UI {
     this.screens = ['loading', 'menu', 'home', 'panel', 'room', 'story', 'hud', 'pause', 'result'];
     this.touch = { stickZone: $('stickZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), lookZone: $('lookZone'), jump: $('jump'), slide: $('slide'), fury: $('fury'), dash: $('dash') };
     for (const [id, action] of Object.entries({
-      enter: 'home', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause', google: 'signIn',
+      enter: 'enter', asAdmin: 'enterAsAdmin', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause', google: 'signIn',
     })) $(id).addEventListener('click', () => actions[action]());
     $('openSettings').addEventListener('click', () => this.settings(true));
     $('closeSettings').addEventListener('click', () => this.settings(false));
@@ -34,9 +34,10 @@ export class UI {
   }
 
   /** Tombol Google di layar judul. */
-  google({ show, name, busy, error = '' }) {
+  google({ show, name, busy, owner = false, error = '' }) {
+    $('asAdmin').hidden = !owner || !name;
     $('google').hidden = !show || Boolean(name); $('google').disabled = busy; $('hello').hidden = !name && !error; $('hello').textContent = error || (name ? `Halo, ${name}!` : '');
-    $('enter').textContent = show && !name ? 'Main sebagai tamu' : 'Masuk lobi'; $('enter').classList.toggle('primary', !show || Boolean(name));
+    $('enter').textContent = show && !name ? 'Main sebagai tamu' : owner && name ? 'Masuk sebagai pemain' : 'Masuk lobi'; $('enter').classList.toggle('primary', !show || (Boolean(name) && !owner));
   }
 
   progress(value) { $('loadBar').style.width = `${Math.round(value * 100)}%`; }

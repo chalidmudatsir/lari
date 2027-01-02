@@ -11,7 +11,7 @@ ramp.needsUpdate = true;
 
 /** Wujud pelari: model anime, garis tepi, animasi, dan papan nama. Dipakai di lobi maupun di lintasan. */
 export class Avatar {
-  constructor(assets, scene, { hero, name, bot, tint, color, worn, costume = 0 }) {
+  constructor(assets, scene, { hero, name, bot, badge, tint, color, worn, costume = 0 }) {
     this.root = new THREE.Group();
     this.tilt = new THREE.Group();
     this.tilt.position.y = 0.9;
@@ -34,7 +34,7 @@ export class Avatar {
     this.tilt.add(this.model);
     this.root.add(this.tilt);
     this.animator = new Animator(this.model, clips(assets, hero, this.model));
-    if (name) this.root.add((this.tag = nameTag(name, bot, color)));
+    if (name) this.root.add((this.tag = nameTag(name, bot ? 'bot' : badge, color)));
     scene.add(this.root);
   }
 
@@ -151,12 +151,13 @@ function poseClip(hip, hero) {
   return new THREE.AnimationClip('Pose', 2.2, tracks);
 }
 
-function nameTag(name, bot, color) {
+function nameTag(name, kind, color) {
+  const bot = kind === 'bot', mark = { bot: 'BOT', gm: 'GM', mod: 'MOD' }[kind];
   const canvas = document.createElement('canvas');
   canvas.width = 320; canvas.height = 72;
   const g = canvas.getContext('2d');
   g.font = '900 36px Nunito, sans-serif';
-  const width = Math.min(310, g.measureText(name).width + (bot ? 88 : 44)), left = 160 - width / 2;
+  const width = Math.min(310, g.measureText(name).width + (mark ? 92 : 44)), left = 160 - width / 2;
   g.lineJoin = 'round'; g.textBaseline = 'middle';
   if (!bot) { g.fillStyle = '#ffd23e'; g.beginPath(); g.roundRect(left, 8, width, 56, 20); g.fill(); }
   g.lineWidth = 9; g.strokeStyle = '#2b1740';
@@ -164,6 +165,7 @@ function nameTag(name, bot, color) {
   g.fillStyle = bot ? '#ffffff' : '#4a2400';
   g.fillText(name, left + 22, 38);
   if (bot) { g.font = '900 21px Nunito, sans-serif'; g.lineWidth = 7; g.strokeText('BOT', left + width - 54, 40); g.fillStyle = color; g.fillText('BOT', left + width - 54, 40); }
+  if (mark && !bot) { g.fillStyle = kind === 'gm' ? '#e2313f' : '#1f9d63'; g.beginPath(); g.roundRect(left + width - 64, 18, 54, 36, 11); g.fill(); g.font = '900 21px Nunito, sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(mark, left + width - 37, 38); }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, fog: false }));

@@ -7,7 +7,7 @@ import { AssetManager } from './assets/AssetManager.js';
 import { World } from './maps/World.js';
 import { MAPS, mapById } from './maps/index.js';
 import { Character } from './character/Character.js';
-import { BASIC_HEROES, HEROES, SHOP_HEROES, heroById, pickBot } from './character/roster.js';
+import { BASIC_HEROES, BOTS, HEROES, heroById, pickBot, shopHeroes } from './character/roster.js';
 import { COSTUMES, physique } from './character/growth.js';
 import { ITEMS, itemById, NAME_CARD } from './character/Wardrobe.js';
 import { FollowCamera } from './camera/FollowCamera.js';
@@ -18,6 +18,7 @@ import { RaceManager } from './race/RaceManager.js';
 import { SKILL } from './ai/BotDriver.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Storage } from './backend/Storage.js';
+import { Content, MAX_BOTS, MIN_BOTS } from './backend/Content.js';
 import { Online } from './net/Online.js';
 import { Room } from './net/Room.js';
 import { RemoteCharacter, encode } from './net/RemoteCharacter.js';
@@ -25,17 +26,19 @@ import { UI } from './ui/UI.js';
 import { Hub } from './ui/Hub.js';
 import { formatTime } from './ui/dom.js';
 import { levelOf } from './progress/Quests.js';
-import { CALENDAR, EVENT, EXCHANGE, board, featured, reward, seasonName, tier } from './progress/Live.js';
+import { CALENDAR, EVENT, EXCHANGE, board, featured, reward, seasonName, tier, TIERS } from './progress/Live.js';
 
 const canvas = document.getElementById('view'), sheet = document.getElementById('sheet');
 const LANES = [3, 4, 2, 5, 1, 6, 0, 7]; // pemain di tengah, bot mengisi ke samping
 const picture = (path) => { const url = new URL(`assets/${path}`, document.baseURI).href; return globalThis.RUNIVERSE_URLS?.[url] ?? url; };
+const DRAFT = 'x-draft'; // barang contoh di panel admin, tidak pernah disimpan
 const COLORS = ['#58b7ff', '#ff6fa5', '#7ddc6f', '#b98cff', '#ff9a4d', '#4fe0d0', '#f4e45c', '#ff7a7a'];
 /** Kode room dari tautan undangan (?room=ABCD). */
 let invite = new URLSearchParams(location.search).get('room')?.toUpperCase().match(/^[A-Z]{4}$/)?.[0] ?? null;
 const mapPhoto = (map) => picture(`maps/${map.id}.jpg`);
 
 async function boot() {
+  const content = new Content(); // dipasang lebih dulu: daftar barang dipakai saat membaca simpanan
   const storage = new Storage(), { settings } = storage;
   const online = new Online();
   let net = null; // room online yang sedang dimasuki
@@ -46,10 +49,10 @@ async function boot() {
   const call = (name) => (...args) => game?.[name](...args);
   const act = (...names) => Object.fromEntries(names.map((name) => [name, call(name)]));
   const ui = new UI({
-    ...act('home', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
+    ...act('home', 'enter', 'enterAsAdmin', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
     setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
   }, settings);
-  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad', 'copyRules', 'recheck', 'rename', 'cardShop', 'buyCard'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
+  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad', 'copyRules', 'recheck', 'rename', 'cardShop', 'buyCard', 'switchRole', 'savePerson', 'setTier', 'setMod', 'banDays', 'ban', 'unban', 'edit', 'setLabel', 'saveEdit', 'resetEdit', 'toggleSale', 'newBase', 'newTone', 'saveNew', 'addBot', 'removeBot', 'botHero'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
   ui.show('loading');
 
   const engine = new Engine(canvas);
@@ -129,7 +132,8 @@ async function boot() {
   let clock = 0, characters = [], resultTick = 0;
   /** Foto pelari premium sudah disiapkan sebagai gambar, jadi modelnya tidak perlu diunduh hanya untuk daftar. */
   const portrait = (id) => (heroById(id).premium ? picture(`portrait/${id}.webp`) : photos.hero(id));
-  const playerLook = (id = settings.hero) => { const h = heroById(id), growth = storage.growth(h.id); return { costume: growth.costume, traits: physique(h, growth, { upgrades: game?.mode !== 'ranked' }), lane: LANES[0], name: settings.name, hero: h.id, bot: false, color: '#ffc94d', tint: null, worn: h.premium && storage.wardrobe.worn.head === 'goggles' ? { ...storage.wardrobe.worn, head: undefined } : storage.wardrobe.worn }; /* pelari premium punya penutup kepala sendiri */ };
+  const myBadge = () => (storage.account ? online.badge(storage.account) : storage.admin ? 'gm' : '');
+  const playerLook = (id = settings.hero) => { const h = heroById(id), growth = storage.growth(h.id); return { costume: growth.costume, traits: physique(h, growth, { upgrades: game?.mode !== 'ranked' }), lane: LANES[0], name: settings.name, badge: myBadge(), hero: h.id, bot: false, color: '#ffc94d', tint: null, worn: h.premium && storage.wardrobe.worn.head === 'goggles' ? { ...storage.wardrobe.worn, head: undefined } : storage.wardrobe.worn }; /* pelari premium punya penutup kepala sendiri */ };
   // ---- online ----
   const parse = (text) => { try { return JSON.parse(text) ?? {}; } catch { return {}; } };
   const wornOf = (worn) => Object.fromEntries(Object.entries(worn ?? {}).filter(([slot, id]) => itemById(id)?.slot === slot));
@@ -137,8 +141,8 @@ async function boot() {
   const netLook = () => { const l = playerLook(); return { n: settings.name, h: l.hero, c: l.costume, v: storage.level.level, w: JSON.stringify(wornOf(l.worn)), a: online.admin }; };
   const netRoster = (only) => {
     const list = [...net.players].filter(([id]) => !only || only.includes(id)), taken = list.map(([, p]) => p.l);
-    const players = list.map(([id, p]) => (id === net.me ? { ...playerLook(), id, lane: p.l, host: id === net.meta.host, admin: p.a }
-      : { id, lane: p.l, name: String(p.n), hero: heroById(p.h).id, costume: COSTUMES[p.c] ? p.c : 0, worn: wornOf(parse(p.w)), color: COLORS[p.l], tint: null, bot: false, remote: true, host: id === net.meta.host, admin: p.a }));
+    const players = list.map(([id, p]) => (id === net.me ? { ...playerLook(), id, lane: p.l, host: id === net.meta.host }
+      : { id, lane: p.l, name: String(p.n), hero: heroById(p.h).id, costume: COSTUMES[p.c] ? p.c : 0, worn: wornOf(parse(p.w)), color: COLORS[p.l], tint: null, bot: false, remote: true, host: id === net.meta.host, badge: p.a ? 'gm' : online.badge(id) }));
     const bots = net.bots.filter((b) => !taken.includes(b.lane)).map((b) => ({ id: `bot${b.lane}`, lane: b.lane, name: String(b.name).slice(0, 12), hero: BASIC_HEROES.find((h) => h.id === b.hero)?.id ?? 'fumi', color: COLORS[b.lane], tint: b.tint ? '#b9c4ff' : null, worn: wornOf(b.worn), bot: true, remote: !net.host }));
     return [...players.sort((a, b) => (b.id === net.me) - (a.id === net.me)), ...bots];
   };
@@ -146,7 +150,7 @@ async function boot() {
 
   /** Dipanggil tiap kali status login berubah. */
   const onUser = async (user) => {
-    const greet = (extra = {}) => ui.google({ show: online.configured && !online.failed, name: storage.account ? settings.name : '', ...extra });
+    const greet = (extra = {}) => ui.google({ show: online.configured && !online.failed, name: storage.account ? settings.name : '', owner: online.owner, ...extra });
     if (!user) { if (storage.account) { await game.quit(); storage.detach(); game._reloaded(); } greet(); game._refresh(); return; }
     if (storage.account === user.uid) { greet(); return; }
     greet({ busy: true });
@@ -155,8 +159,10 @@ async function boot() {
     const saved = storage.newest(user.uid, cloud), guest = storage.guest;
     const enter = (fromGuest) => {
       storage.attach(user.uid, saved, { admin: online.admin, name: user.displayName, fromGuest });
+      if (online.gift) game._gift(online.gift); // sebelum poin dikirim, supaya perubahan dari admin tidak tertimpa
       storage.onSave = (data) => { online.save(data); game._postMe(); };
       online.save(storage.data); online.watchGift?.(); game._post(); game._postMe(); game._reloaded(); greet(); game._refresh();
+      if (online.owner && game.place !== 'menu') game.askRole();
       online.readBoard().then((fresh) => { if (fresh) game._refresh(); }).catch((e) => console.warn(e));
     };
     if (saved && guest) { game.choice = { enter, account: saved, guest }; game.open('choose'); } else enter(false);
@@ -183,6 +189,7 @@ async function boot() {
     /** Lobi utama pemain. */
     home() {
       audio.unlock();
+      if (online.banned && storage.account) { this._banned(); return; }
       this._leave();
       if (net) this.quit();
       this.place = 'home'; this.from = 'home'; if (this.mode === 'online') this.mode = 'custom';
@@ -190,7 +197,7 @@ async function boot() {
       if (storage.account) online.readBoard().then((fresh) => { if (fresh && this.place === 'home') this._refresh(); }).catch((e) => console.warn(e));
       plaza.face(false);
       const hero = heroById(settings.hero), heroPhoto = portrait, points = storage.ranked.points, { daily } = storage.quests;
-      hub.home({ admin: storage.admin, name: settings.name, photo: heroPhoto(hero.id), level: storage.level, purse: storage, quests: daily, board: this._board(), ranked: { points, tier: tier(points).name }, heroPhoto, badges: this._badges() });
+      hub.home({ admin: storage.admin, rank: myBadge(), name: settings.name, photo: heroPhoto(hero.id), level: storage.level, purse: storage, quests: daily, board: this._board(), ranked: { points, tier: tier(points).name }, heroPhoto, badges: this._badges() });
       this.slides = [
         { tag: 'EVENT', title: EVENT.name, text: `${Math.min(storage.event.count, 80)}/80 kotak bintang`, tone: 'night', go: () => this.open('event') },
         { tag: 'HARI INI', title: featured(MAPS).name, text: 'Koin dobel. Ketuk untuk lari!', tone: 'sun', go: () => this.queue('featured') },
@@ -214,6 +221,17 @@ async function boot() {
       ui.google({ show: true, name: '', error });
       if (this.place === 'panel') this._panel();
     },
+    /** Dari layar judul. Pemilik gim memilih: sebagai pemain biasa atau sebagai admin. */
+    enter() { if (online.owner) this._role('player'); this.home(); this._invited(); },
+    enterAsAdmin() { this._role('admin'); this.home(); this._invited(); },
+    _invited() { if (invite && storage.account) this._refresh(); },
+    _role(role) { online.setRole(role); const last = storage.account ? storage.setAdmin(role === 'admin') : '';
+      plaza.dress(playerLook(), false);
+      // karakter yang terakhir dipakai sebagai admin dipasang lagi setelah modelnya terunduh
+      if (last) assets.loadAll([last]).then(() => { if (!storage.admin || !['home', 'panel'].includes(this.place)) return; storage.setSetting('hero', last); plaza.dress(playerLook(), false); this._refresh(); }).catch((e) => console.warn(e));
+    },
+    switchRole(role) { if (!online.owner || this.busy) return; this._role(role); this._cheer(); this.home(); },
+    askRole() { if (this.busy) return; this.open('role'); },
     async signOut() { await this.quit(); await online.signOut(); },
     /** Data mana yang dipakai setelah login: 'account' atau 'guest'. */
     keep(which) { const { choice } = this, invited = invite; this.choice = null; choice?.enter(which === 'guest'); if (!invited) this.home(); },
@@ -227,10 +245,14 @@ async function boot() {
     _config() { document.querySelector('.custom small').textContent = online.packed || !online.configured || ['missing', 'locked'].includes(online.state) ? 'Room lawan bot' : 'Online dengan teman'; if (this.place === 'home' || (this.place === 'panel' && this.kind !== 'admin')) this._refresh(); if (net && !this.busy && online.barred) this._evict(); },
     /** Hadiah atau blokir dari admin. */
     _gift(gift) {
+      if (online.banned) { if (this.place !== 'menu') this._banned(); return; }
+      if (this.kind === 'banned' && this.place === 'panel') this._panel(); // ban baru saja dibuka
       const text = storage.receive(gift);
       if (text) { this.gifts = [text, ...(this.gifts ?? [])].slice(0, 4); this.giftText = text; this.slideAt = 0; if (this.place === 'home' || this.place === 'panel') { this._cheer(); this._refresh(); } }
       if (net && !this.busy && online.barred) this._evict();
     },
+    /** Selama akun ini diban, satu-satunya pilihan adalah keluar dari akun. */
+    async _banned() { if (this.kind === 'banned' && this.place === 'panel') return; if (net) await this.quit(); this._leave(); this._outside(); this.place = 'home'; this.busy = false; this.readyLanes.clear(); this._show('banned'); },
     async _evict() { await this.quit(); this.home(); this.open('match'); this.netNote = online.barred; this._panel(); },
 
     // ---- panel admin ----
@@ -243,7 +265,7 @@ async function boot() {
     cheat(kind) { this.adminNote = storage.cheat(kind); this._cheer(); this._panel(); },
     async adminLoad() {
       if (!storage.account || !online.admin) return;
-      if (!online.live) { // disiapkan lebih dulu, karena Safari hanya mengizinkan menyalin tepat saat tombol diketuk
+      if (!online.live || online.stale) { // disiapkan lebih dulu, karena Safari hanya mengizinkan menyalin tepat saat tombol diketuk
         try { this.rules ??= await (await fetch(new URL('database.rules.json', document.baseURI))).text(); } catch (error) { console.warn(error); }
         return;
       }
@@ -260,19 +282,105 @@ async function boot() {
       this.adminBusy = false; this.sure = false;
       if (this.place === 'panel' && this.kind === 'admin') this._panel();
     },
+    _adminState() {
+      const e = this.editing, known = { hero: HEROES, map: MAPS, item: [NAME_CARD, ...ITEMS] }[e?.type], original = e && e.type !== 'new' ? (e.id.startsWith('x-') ? known.find((x) => x.id === e.id) : content.original(e.type, e.id)) : null;
+      return {
+        tab: this.view, state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !(online.admin && storage.account) ? 'out' : online.live ? 'in' : 'nodb', stale: online.stale, locked: online.state === 'locked', rules: this.rulesShown && this.rules,
+        note: this.adminNote, loading: this.adminBusy, sure: this.sure, config: online.config, rooms: this.rooms ?? [], people: (this.people ?? []).map((x) => this._withBan(x)), person: this._person(), minus: this.minus, days: this.days,
+        edit: e, target: known?.find((x) => x.id === e.id), original, card: NAME_CARD, items: ITEMS.filter((i) => i.id !== DRAFT), bases: ITEMS.filter((i) => !i.base), heroes: HEROES, basics: BASIC_HEROES, maps: MAPS, bots: BOTS, botHero: this.botLook,
+        badgeOf: (id) => online.badge(id), tierOf: (p) => tier(p).name, tiers: TIERS, photo: (id) => portrait(heroById(id).id), itemPhoto: (i) => photos.item(i), mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)),
+      };
+    },
+    _withBan(x) { const { b, u, r } = x.gift; return { ...x, ban: b && (!u || u > online.now) ? { until: u ?? 0, reason: r ?? '' } : null }; },
     person(id) { this.chosen = id; this.adminNote = ''; this.sure = false; this.minus = false; this._panel(); },
-    _person() { const x = this.people?.find((p) => p.id === this.chosen); return x ? { ...x, mine: x.id === online.user?.uid } : null; },
+    _person() { const x = this.people?.find((p) => p.id === this.chosen); return x ? { ...this._withBan(x), mine: x.id === online.user?.uid } : null; },
+    _say(text) { this.adminNote = text; this._panel(); },
+    setTier(points) { const f = document.getElementById(`p-${this.chosen}-p`); if (f) f.value = points; this._say(`Poin diisi ${points}. Ketuk Simpan perubahan.`); },
+    savePerson() {
+      const x = this.people.find((p) => p.id === this.chosen), value = (k) => hub.field(`p-${x.id}-${k}`).trim(), n = value('n').replace(/\s+/g, ' ').slice(0, 12), v = Math.floor(Number(value('v'))), p = Math.floor(Number(value('p')));
+      if (!n || !(v >= 1 && v <= 999) || !(p >= 0 && p <= 1000000)) { this._say('Periksa isiannya: nama tidak boleh kosong, level 1 sampai 999, poin 0 sampai 1.000.000.'); return; }
+      const change = { ...(n !== x.name ? { n } : {}), ...(v !== x.level ? { v } : {}), ...(p !== x.points ? { p } : {}) };
+      if (!Object.keys(change).length) { this._say('Belum ada yang diubah.'); return; }
+      this._command(async () => { x.gift = await online.edit(x, change); Object.assign(x, { name: n, level: v, points: p }); }, `Perubahan ${n} tersimpan.`);
+    },
+    setMod() { const x = this.people.find((p) => p.id === this.chosen), on = online.badge(x.id) !== 'mod'; this._command(async () => { await online.setMod(x.id, on); online.staff = { ...online.staff, [x.id]: on ? 'mod' : undefined }; }, on ? `${x.name} sekarang MOD.` : `Badge MOD ${x.name} dicabut.`); },
+    banDays(days) { this.days = Number(days); this.sure = false; this._panel(); },
+    ban() {
+      const x = this.people.find((p) => p.id === this.chosen), { days } = this, reason = hub.field(`p-${x.id}-r`).trim().slice(0, 80);
+      if (x.id === online.user.uid) return;
+      if (this.sure !== 'ban') { this.sure = 'ban'; this._panel(); return; }
+      this._command(async () => { x.gift = await online.give(x.id, { ban: { days, reason } }); }, `${x.name} diban ${days ? `${days} hari` : 'permanen'}.`);
+    },
+    unban() { const x = this.people.find((p) => p.id === this.chosen); this._command(async () => { x.gift = await online.give(x.id, { ban: null }); }, `Ban ${x.name} dibuka.`); },
+
+    // ---- isi gim: karakter, arena, barang, bot ----
+    /** Kirim isi gim yang sudah diubah; semua pemain langsung menerimanya. */
+    _publish(edit, done) { const next = content.with(edit); return this._command(async () => { await online.saveContent(next); content.save(next); this.editing = null; this._undraft(); }, done); },
+    /** Isi gim berubah di server. */
+    _content(data) {
+      content.save(data);
+      if (!storage.owns(settings.hero)) storage.setSetting('hero', 'fumi');
+      if (this.editing?.type === 'new') this._draft();
+      if (this.place === 'home' || (this.place === 'panel' && this.kind !== 'admin')) this._refresh(); else if (this.place === 'room' && !this.readyLanes.size) this._room();
+    },
+    edit(key) {
+      const [type, id] = key.split(':'); this.adminNote = ''; this._undraft();
+      if (!key) this.editing = null;
+      else if (type === 'new') { this.editing = { type, base: 'crown', color: '#ff6fb5', label: 'Baru' }; this._draft(); } else { const x = { hero: HEROES, map: MAPS, item: [NAME_CARD, ...ITEMS] }[type].find((o) => o.id === id); this.editing = { type, id, label: x.label ?? '' }; }
+      this._panel(); sheet.querySelector('#panelBody').scrollTop = 0;
+    },
+    setLabel(label) { const e = this.editing, f = document.getElementById(`e-${e.type === 'new' ? 'new' : `${e.type}-${e.id}`}-l`); if (f) f.value = ''; e.label = label; this._panel(); },
+    /** Baca isian penyunting. Mengembalikan null kalau ada yang belum benar. */
+    _form(key, max) {
+      const get = (k) => hub.field(`e-${key}-${k}`).trim(), n = get('n').replace(/\s+/g, ' ').slice(0, max), c = Number(get('c') || 0), g = Number(get('g') || 0);
+      if (!n) { this._say('Namanya belum diisi.'); return null; }
+      if (![c, g].every((v) => Number.isInteger(v) && v >= 0)) { this._say('Harga harus angka bulat.'); return null; }
+      return { n, c, g, label: (get('l') || this.editing.label || '').slice(0, 12) };
+    },
+    saveEdit() {
+      const { type, id } = this.editing, form = this._form(`${type}-${id}`, type === 'hero' ? 12 : 24); if (!form) return;
+      const { n, c, g, label } = form, x = (type === 'item' ? [NAME_CARD, ...ITEMS] : type === 'hero' ? HEROES : MAPS).find((o) => o.id === id), old = type === 'hero' ? x.price ?? {} : { coins: x.coins ?? x.price, gems: x.gems };
+      if (type === 'item' && !x.event && !x.starter && !c && !g) { this._say('Isi harga koin atau permata. Untuk berhenti menjual, pakai tombol Sembunyikan.'); return; }
+      this._publish((d) => {
+        const list = type === 'hero' ? d.heroes : type === 'map' ? d.maps : d.items, added = d.added.find((a) => a.id === id), o = added ?? (list[id] ??= {});
+        o.n = n; if (type === 'map') return;
+        o.label = label; if (added || c !== (old.coins ?? 0) || g !== (old.gems ?? 0)) { o.c = c; o.g = g; }
+      }, `${n} tersimpan dan berlaku untuk semua pemain.`);
+    },
+    resetEdit() {
+      const { type, id } = this.editing;
+      this._publish((d) => { if (id.startsWith('x-')) { const a = d.added.find((o) => o.id === id); a.label = ''; a.off = false; } else delete (type === 'hero' ? d.heroes : type === 'map' ? d.maps : d.items)[id]; }, 'Kembali ke bawaan.');
+    },
+    toggleSale() { const { id } = this.editing, on = !itemById(id).off; this._publish((d) => { (d.added.find((a) => a.id === id) ?? (d.items[id] ??= {})).off = on; }, on ? 'Barang disembunyikan dari toko. Yang sudah membeli tetap memilikinya.' : 'Barang dijual lagi.'); },
+    /** Barang contoh di panggung selama admin merancang barang baru. */
+    _draft() { const { base, color } = this.editing, like = itemById(base), old = ITEMS.findIndex((i) => i.id === DRAFT); if (old >= 0) ITEMS.splice(old, 1); const n = parseInt(color.slice(1), 16); ITEMS.push({ id: DRAFT, slot: like.slot, base, tone: color, name: 'Contoh', off: true, colors: [n, 0xffffff] }); const look = playerLook(); this.picked = DRAFT; plaza.dress({ ...look, worn: { ...look.worn, [like.slot]: DRAFT } }, false); plaza.face(like.slot === 'back'); },
+    _undraft() { const i = ITEMS.findIndex((x) => x.id === DRAFT); if (i < 0) return; ITEMS.splice(i, 1); this.picked = null; plaza.dress(playerLook(), false); plaza.face(false); },
+    newBase(id) { this.editing.base = id; this._draft(); this._panel(); },
+    newTone(color) { this.editing.color = color; this._draft(); this._panel(); },
+    saveNew() {
+      const form = this._form('new', 24), { base, color } = this.editing; if (!form) return;
+      if (!form.c && !form.g) { this._say('Isi harga koin atau permata.'); return; }
+      this._publish((d) => { d.added.push({ id: `x-${Date.now().toString(36)}`, base, color, ...form }); }, `${form.n} sekarang dijual di toko.`);
+    },
+    botHero(id) { this.botLook = id; this._panel(); },
+    addBot() {
+      const name = hub.field('botName').trim().replace(/\s+/g, ' ').slice(0, 12), hero = this.botLook;
+      if (!name || BOTS.some((b) => b.name.toLowerCase() === name.toLowerCase())) { this._say(name ? 'Nama bot itu sudah ada.' : 'Tulis nama botnya dulu.'); return; }
+      if (BOTS.length >= MAX_BOTS) { this._say(`Maksimal ${MAX_BOTS} bot.`); return; }
+      document.getElementById('botName').value = '';
+      this._publish((d) => { d.bots.unshift({ name, ...(hero ? { hero } : {}) }); }, `${name} ditambahkan.`);
+    },
+    removeBot(name) {
+      if (BOTS.length <= MIN_BOTS) return;
+      if (this.sure !== `bot:${name}`) { this.sure = `bot:${name}`; this._panel(); return; }
+      this._publish((d) => { d.bots = d.bots.filter((b) => b.name !== name); }, `${name} dihapus.`);
+    },
     giftSign(value) { this.minus = value === 'minus'; this._panel(); },
     gift(what) {
-      const x = this.people.find((p) => p.id === this.chosen), hero = SHOP_HEROES.find((h) => h.id === what), n = Math.floor(Number(hub.field('giftAmount').replace(/\D/g, '')));
+      const x = this.people.find((p) => p.id === this.chosen), hero = HEROES.find((h) => h.id === what), n = Math.floor(Number(hub.field('giftAmount').replace(/\D/g, '')));
       if (!hero && !n) { this.adminNote = 'Isi jumlahnya dulu.'; this._panel(); return; }
       const amount = this.minus ? -n : n, unit = what === 'coins' ? 'koin' : 'permata';
       this._command(async () => { x.gift = await online.give(x.id, hero ? { hero: hero.id } : { [what]: amount }); if (!hero) x[what] = Math.max(0, x[what] + amount); }, hero ? `${hero.name} dikirim ke ${x.name}.` : `${n.toLocaleString('id-ID')} ${unit} ${this.minus ? 'dikurangi dari' : 'dikirim ke'} ${x.name}.`);
-    },
-    block() {
-      const x = this.people.find((p) => p.id === this.chosen), on = !x.gift.b;
-      if (on && this.sure !== 'block') { this.sure = 'block'; this._panel(); return; }
-      this._command(async () => { x.gift = await online.give(x.id, { block: on }); }, on ? `${x.name} diblokir dari main online.` : `Blokir ${x.name} dibuka.`);
     },
     unrank() {
       if (this.sure !== 'unrank') { this.sure = 'unrank'; this._panel(); return; }
@@ -343,13 +451,14 @@ async function boot() {
       const next = mapById(net.meta.map);
       if (next !== map && !this.busy) { await this._map(next, false); if (room !== net || this.place !== 'room') return; }
       this.roster = netRoster();
-      const line = JSON.stringify(this.roster.map(({ id, lane, name, hero, costume, worn }) => [id, lane, name, hero, costume, worn]));
+      const line = JSON.stringify(this.roster.map(({ id, lane, name, hero, costume, worn, badge }) => [id, lane, name, hero, costume, worn, badge]));
       if (line !== this.line) {
-        this.line = line;
+        this.line = this.waiting = line;
         await loadHeroes(this.roster).catch((e) => console.warn(e));
+        if (this.waiting === line) this.waiting = null;
         if (room !== net || this.place !== 'room' || this.line !== line) return;
         lobby.show(this.roster); this.shownReady = new Set(); this.seen ??= new Map();
-      }
+      } else if (this.waiting === line) return; // model pelari masih diunduh oleh panggilan sebelumnya
       this.roster.forEach((l, i) => {
         const p = net.players.get(l.id), on = l.bot || Boolean(p?.r) || l.host;
         if (on !== this.shownReady.has(l.id)) { lobby.ready(i, on); this.shownReady[on ? 'add' : 'delete'](l.id); }
@@ -412,7 +521,7 @@ async function boot() {
     slide() { this.slides[this.slideAt].go(); },
     /** Papan global. `state`: in, loading, out (belum login), nodb, atau packed. */
     _board() {
-      const { points, races } = storage.ranked, me = races ? { name: settings.name, hero: heroById(settings.hero).id, points } : null, rows = board({ me, others: storage.account ? online.board : [] });
+      const { points, races } = storage.ranked, me = races ? { name: settings.name, hero: heroById(settings.hero).id, points, badge: myBadge() } : null, rows = board({ me, others: storage.account ? online.board.map((x) => ({ ...x, badge: online.badge(x.id) })) : [] });
       const last = rows.at(-1); if (last?.me && online.board.length >= 99) last.place = '100+';
       return { rows, played: Boolean(me), state: online.packed || !online.configured ? 'packed' : !storage.account ? 'out' : !online.live ? 'nodb' : online.boardReady ? 'in' : 'loading' };
     },
@@ -422,14 +531,15 @@ async function boot() {
     },
 
     /** Buka panel dari lobi atau dari ruang pertandingan; tombol kembali pulang ke asalnya. */
-    open(kind) {
+    open(kind) { if (online.banned && storage.account) { this._banned(); return; } this._show(kind); },
+    _show(kind) {
       if (this.busy || this.readyLanes.size || (kind === 'admin' && !storage.admin)) return;
       if (this.place !== 'panel') this.from = this.place === 'room' ? 'room' : 'home';
       this.place = 'panel';
-      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured || online.failed || ['missing', 'locked'].includes(online.state) ? 'bot' : 'online', quests: 'daily', records: 'season', admin: storage.account ? 'orang' : 'aku' }[kind], picked: null, sure: false, naming: null, nameNote: '', accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
+      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured || online.failed || ['missing', 'locked'].includes(online.state) ? 'bot' : 'online', quests: 'daily', records: 'season', admin: storage.account ? 'orang' : 'aku' }[kind], editing: null, botLook: '', days: 7, picked: null, sure: false, naming: null, nameNote: '', accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
       if (kind === 'match') this.plan = { map: settings.map, rivals: this.from === 'room' ? this._rivals() : settings.rivals, skill: settings.skill };
       this.netNote = ''; this.adminNote = ''; this.chosen = null;
-      this._plaza();
+      this._undraft(); this._plaza();
       plaza.dress(playerLook(), false); plaza.face(false);
       this._panel();
       ui.show('panel');
@@ -438,13 +548,13 @@ async function boot() {
       if (kind === 'records' && storage.account) online.readBoard().then((fresh) => { if (fresh && this.kind === 'records') this._refresh(); }).catch((e) => console.warn(e));
     },
     back() { if (this.choice) { this.keep('account'); return; } if (this.from === 'room') { if (net) this.netRoom(); else this.room(); } else this.home(); },
-    tab(name) { this.view = name; if (this.kind === 'admin') { this.adminNote = ''; this.chosen = null; this.sure = false; this.adminLoad(); } if (this.kind === 'shop' && this.focus) { this.focus = null; plaza.dress(playerLook(), false); } if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
+    tab(name) { this.view = name; if (this.kind === 'admin') { this.editing = null; this.picked = null; plaza.dress(playerLook(), false); this.adminNote = ''; this.chosen = null; this.sure = false; this.adminLoad(); } if (this.kind === 'shop' && this.focus) { this.focus = null; plaza.dress(playerLook(), false); } if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
 
     _panel() {
       const { owned, worn, coins } = storage.wardrobe, photo = (i) => photos.item(i), heroPhoto = portrait, text = (p) => reward(p, (id) => itemById(id).name);
       hub.purse(storage);
       const owns = (id) => storage.owns(id), photoOf = (h) => portrait(h.id);
-      if (this.kind === 'shop' && this.view === 'char') hub.heroShop({ heroes: SHOP_HEROES, focus: this.focus, photo: photoOf, owns, coins, gems: storage.gems, busy: this.loading });
+      if (this.kind === 'shop' && this.view === 'char') hub.heroShop({ heroes: shopHeroes(), focus: this.focus, photo: photoOf, owns, coins, gems: storage.gems, busy: this.loading });
       else if (this.kind === 'shop' && this.view === 'item') hub.itemShop({ card: NAME_CARD, have: storage.renaming, coins, gems: storage.gems });
       else if (this.kind === 'shop') hub.shop({ items: ITEMS, tab: this.view, picked: this.picked, owned, worn, coins, gems: storage.gems, photo });
       if (this.kind === 'bag') hub.bag({ cards: storage.renaming.cards, items: ITEMS, owned, worn, photo });
@@ -463,8 +573,14 @@ async function boot() {
       }
       if (this.kind === 'gems') hub.list('gems', { intro: 'Permata didapat dari kenaikan level, prestasi, event, dan hadiah harian. Tidak dijual dengan uang.', rows: [{ icon: 'coin', title: `Tukar ${EXCHANGE.gems} permata`, text: `Dapat ${EXCHANGE.coins} koin`, acts: [['Tukar', 'exchange', undefined, 'primary', storage.gems < EXCHANGE.gems]] }, { icon: 'shop', title: 'Barang permata', text: 'Syal bintang dan lainnya di toko', acts: [['Toko', 'open', 'shop']] }, { icon: 'quests', title: 'Cari permata', text: 'Tiap prestasi memberi 5 permata', acts: [['Misi', 'open', 'quests']] }] });
       if (this.kind === 'friends') hub.friends({ friends: storage.friends, heroPhoto, maps: MAPS, mine: (id) => storage.best(id), code: this.code, note: this.friendNote, asking: this.dropping });
-      if (this.kind === 'account') hub.account({ name: settings.name, renaming: storage.renaming, naming: this.naming, nameNote: this.nameNote, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, cloud: online.live, packed: online.packed, email: storage.account ? online.user?.email : null } });
-      if (this.kind === 'admin') hub.admin({ tab: this.view, state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !(online.admin && storage.account) ? 'out' : online.live ? 'in' : 'nodb', locked: online.state === 'locked', rules: this.rulesShown && this.rules, note: this.adminNote, people: this.people ?? [], loading: this.adminBusy, person: this._person(), minus: this.minus, sure: this.sure, config: online.config, rooms: this.rooms ?? [], heroes: SHOP_HEROES, photo: (id) => portrait(heroById(id).id), mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
+      if (this.kind === 'account') hub.account({ rank: myBadge(), owner: online.owner && Boolean(storage.account), name: settings.name, renaming: storage.renaming, naming: this.naming, nameNote: this.nameNote, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, cloud: online.live, packed: online.packed, email: storage.account ? online.user?.email : null } });
+      if (this.kind === 'role') hub.list('role', { intro: 'Akun ini pemilik gim. Mau masuk sebagai apa?', rows: [{ icon: 'shield', title: 'Admin', text: 'Panel admin, semua karakter, dan badge GM', acts: [['Pilih', 'switchRole', 'admin', 'primary']] }, { icon: 'shoe', title: 'Pemain biasa', text: 'Persis seperti yang dilihat pemain lain', acts: [['Pilih', 'switchRole', 'player', 'primary']] }] });
+      if (this.kind === 'banned') {
+        if (!online.banned || !storage.account) { this.kind = ''; this.home(); return; }
+        const { until, reason } = online.banned;
+        hub.list('banned', { intro: `Akun ini diblokir admin ${until ? `sampai ${new Date(until).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' })}` : 'secara permanen'}.${reason ? ` Alasan: ${reason}` : ''}`, rows: [], foot: ['Kamu masih bisa bermain sebagai tamu.', ['Keluar akun', 'signOut', undefined, 'primary']] });
+      }
+      if (this.kind === 'admin') hub.admin(this._adminState());
       if (this.kind === 'choose' && this.choice) { const row = (d, title, icon, which) => ({ icon, title, text: `Level ${levelOf(d.xp ?? 0).level}, ${(d.coins ?? 0).toLocaleString('id-ID')} koin, ${d.stats?.races ?? 0} balapan`, acts: [['Pakai', 'keep', which, 'primary']] }); hub.list('choose', { intro: 'Akunmu sudah punya data, dan di perangkat ini ada data tamu. Pilih satu untuk dilanjutkan di akunmu.', rows: [row(this.choice.account, 'Data akun Google', 'friends', 'account'), row(this.choice.guest, 'Data tamu di perangkat ini', 'heroes', 'guest')], foot: ['Kalau memilih data tamu, data akun yang lama diganti.'] }); }
       if (this.kind === 'match' && this.view === 'online') hub.online({ state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !storage.account ? 'out' : online.live ? 'in' : 'nodb', rooms: this.rooms ?? [], note: this.netNote, secret: this.secret, mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
       else if (this.kind === 'match') hub.match({ tabs: this.from !== 'room', maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
@@ -479,8 +595,9 @@ async function boot() {
       audio.chime(600, 0.2, 0.15);
       this._panel();
     },
-    buy(id) {
-      if (!storage.buy(itemById(id))) return;
+    buy(pair) {
+      const [id, purse] = pair.split('|');
+      if (!storage.buy(itemById(id), purse)) return;
       storage.wear(itemById(id));
       audio.chime(880, 0.5, 0.25); particles.burst(plaza.focus, 16, { lift: 7, speed: 4 });
       plaza.dress(playerLook()); this._panel();
@@ -568,7 +685,7 @@ async function boot() {
       this._panel();
     },
     cardShop() { this.open('shop'); this.tab('item'); },
-    buyCard(purse) { if (storage.buyCard(purse)) this._cheer(); this._panel(); },
+    buyCard(pair) { const purse = pair.split('|')[1]; if (storage.buyCard(purse)) this._cheer(); this._panel(); },
     async copyCode() {
       this.code = storage.exportCode(); this.accountNote = await this._copy(this.code, 'Kode tersalin. Simpan di tempat aman.');
       if (this.place === 'panel' && this.kind === 'account') this._panel();
@@ -761,7 +878,7 @@ async function boot() {
       if (event === 'hit') { audio.play('break', { volume: 0.6 * volume, rate: 0.8 }); particles.burst(c.position, 10, { lift: 5 }); if (mine) { camera.shake = 0.5; navigator.vibrate?.(60); } }
     }
     const trail = itemById(c.look.worn?.trail), pace = Math.hypot(c.velocity.x, c.velocity.z);
-    if (trail && near(c.position, 32) && pace > 7 && Math.random() < 0.35) particles.burst(c.position, 1, { size: 1.1, lift: 1.5, color: trail.colors[Math.floor(clock * 7) % trail.colors.length] });
+    if (trail && near(c.position, 32) && pace > 7 && Math.random() < 0.35) particles.burst(c.position, 1, { size: 1.1, lift: 1.5, color: (trail.colors ?? [0xffffff])[Math.floor(clock * 7) % (trail.colors?.length ?? 1)] });
     if (heard && c.dashing && Math.random() < 0.4) particles.burst(c.position, 1, { color: 0x9ff0ff });
     if (heard && (c.fury > 0 || c.sliding > 0) && Math.random() < 0.3) particles.burst(c.position, 1);
   };
@@ -784,7 +901,7 @@ async function boot() {
       if (game.place === 'home' && !camera.reduced && clock - game.slideClock > 6) game.turn(1);
       world.environment.update(clock, plaza.focus);
       const trail = game.place === 'panel' && (game.kind === 'bag' ? itemById(storage.wardrobe.worn.trail) : itemById(game.picked));
-      if (trail?.slot === 'trail' && Math.random() < dt * 14) particles.burst(plaza.focus, 1, { size: 1.2, lift: 2.5, speed: 2.5, color: trail.colors[Math.floor(clock * 7) % trail.colors.length] });
+      if (trail?.slot === 'trail' && Math.random() < dt * 14) particles.burst(plaza.focus, 1, { size: 1.2, lift: 2.5, speed: 2.5, color: (trail.colors ?? [0xffffff])[Math.floor(clock * 7) % (trail.colors?.length ?? 1)] });
       particles.update(dt);
       return;
     }
@@ -837,7 +954,7 @@ async function boot() {
   engine.covered = () => game.place === 'menu';
   engine.start();
   ui.google({ show: online.configured, name: '', busy: true });
-  online.start(onUser, { config: () => game._config(), gift: (gift) => game._gift(gift) });
+  online.start(onUser, { config: () => game._config(), gift: (gift) => game._gift(gift), content: (data) => game._content(data) });
   game._config();
   window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui, assets, photos, online, get net() { return net; } };
 }
