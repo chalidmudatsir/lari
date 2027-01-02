@@ -45,7 +45,7 @@ Akun di `ADMIN_EMAILS` memilih di layar judul: **Masuk sebagai admin** atau **Ma
 
 Tombol perisai di lobi membuka panel dengan tab Pemain (edit nama, level, poin, koin, permata, karakter, badge MOD, ban, hapus dari peringkat), Toko, Karakter, Arena, Bot, Umum, Room, dan Akunku.
 
-Saat balapan, mode admin juga punya tombol **Cheat** (`src/race/Cheats.js`), termasuk di Balap Peringkat: kecepatan, terbang, lompat tinggi, kebal, Fury penuh, bekukan bot, dan pindah tempat. Begitu dipakai, balapan itu tidak dihitung. Di room online hanya tuan room yang bisa memakainya; pemain lain diberi tahu dan pemakainya finis di luar peringkat.
+Saat balapan, mode admin juga punya tombol **Cheat** (`src/race/Cheats.js`), termasuk di Balap Peringkat: kecepatan, terbang, lompat tinggi, kebal, Fury penuh, bekukan bot, dan pindah tempat. Hasil balapannya tetap dihitung dan pemain lain tidak diberi tahu. Di room online hanya tuan room yang bisa memakainya.
 
 Nama, harga, label, barang tambahan, dan daftar bot tersimpan di `content` sebagai satu teks dan dibaca semua pemain (`src/backend/Content.js`). Nilai bawaan tetap ada di kode, jadi karakter, barang, atau arena yang ditambahkan ke kode otomatis muncul di panel. Barang tambahan memakai bentuk yang sudah ada dengan warna lain.
 

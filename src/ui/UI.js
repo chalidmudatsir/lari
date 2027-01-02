@@ -133,9 +133,9 @@ export class UI {
   /** Dipanggil berulang selama pelari lain masih di lintasan. */
   ranking(race, note) {
     const mine = race.order.indexOf(race.player) + 1;
-    $('resultTitle').textContent = race.player.retired ? 'Waktu habis' : race.player.cheat && race.apart ? 'Finis sebagai GM' : race.runners.length === 1 ? 'Selesai!' : mine === 1 ? 'Juara satu!' : `Peringkat ${mine}`;
+    $('resultTitle').textContent = race.player.retired ? 'Waktu habis' : race.runners.length === 1 ? 'Selesai!' : mine === 1 ? 'Juara satu!' : `Peringkat ${mine}`;
     $('ranking').replaceChildren(...race.order.map((r, i) => element('li', { className: r.mine ? 'me' : '' },
-      element('span', { text: r.cheat && race.apart ? '–' : i + 1 }), element('i', { color: r.color }), element('span', { text: r.cheat ? `${r.name} (cheat)` : r.name }),
+      element('span', { text: i + 1 }), element('i', { color: r.color }), element('span', { text: r.name }),
       element('span', { text: r.time !== null ? formatTime(r.time) : r.retired ? 'Tidak finis' : `Berlari ${Math.round(r.tracker.progress * 100)}%` }))));
     $('resultNote').textContent = note;
   }

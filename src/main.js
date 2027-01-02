@@ -14,7 +14,7 @@ import { FollowCamera } from './camera/FollowCamera.js';
 import { Lobby } from './lobby/Lobby.js';
 import { Plaza, PLAZA_HEIGHT, PLAZA_LOOK } from './lobby/Plaza.js';
 import { Snapshots } from './lobby/Snapshots.js';
-import { RaceManager } from './race/RaceManager.js';
+import { RaceManager, closingTime } from './race/RaceManager.js';
 import { SKILL } from './ai/BotDriver.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Storage } from './backend/Storage.js';
@@ -106,7 +106,6 @@ async function boot() {
       count: (n) => { ui.flash(String(n), 'gold'); audio.chime(440, 0.35, 0.3); },
       go: () => { input.enabled = true; ui.flash('Mulai!', 'gold'); audio.chime(880, 0.9, 0.35); },
       hint: (text) => ui.hint(text),
-      cheat: (r) => { if (r.mine) ui.cheats(true, true); else ui.flash(`${r.character.look.badge === 'gm' ? 'GM ' : ''}${r.name} memakai cheat`, 'small'); },
       box: () => { game.boxes++; audio.play('coin', { volume: 0.6, rate: 1.2 }); },
       closing: (name, seconds) => ui.flash(`${name} finis! Sisa ${seconds} detik`, 'small'),
       done: (r) => { if (game.mode === 'online' && (r.mine || r.bot)) net?.finish(r.id, r.time); },
@@ -178,9 +177,8 @@ async function boot() {
 
     /** Hadiah setelah finis, dihitung dari urutan terakhir. */
     _reward(r) {
-      if (r.cheat) { this.scored = true; this.note = 'Cheat dipakai, jadi balapan ini tidak dihitung: tidak ada poin, rekor, koin, atau XP.'; if (this.resultAt && clock > this.resultAt) ui.ranking(race, this.note); return; }
       const order = race.order, place = order.indexOf(r) + 1;
-      const won = storage.finishRace({ map: map.id, place, runners: order.filter((x) => !x.gone && !(race.apart && x.cheat)).length, time: r.time, falls: r.falls, boxes: this.boxes, double: featured(MAPS) === map || Boolean(online.config.double), ranked: this.mode === 'ranked' });
+      const won = storage.finishRace({ map: map.id, place, runners: order.filter((x) => !x.gone).length, time: r.time, falls: r.falls, boxes: this.boxes, double: featured(MAPS) === map || Boolean(online.config.double), ranked: this.mode === 'ranked' });
       this.scored = true;
       if (won.points !== null) this._post();
       const rival = this.target, beat = rival && !r.retired && r.time < rival.time;
@@ -516,8 +514,8 @@ async function boot() {
       const mine = net.players.get(net.me);
       if (net.meta.state === 'race' && mine?.r) net.setReady(false);
       if (!net.host || net.meta.state !== 'race') return;
-      const t = online.now - net.meta.at, left = net.meta.grid.split(',').filter((id) => net.players.has(id) && !this.finishes.has(id)), outside = new Set(race.runners.filter((r) => r.cheat).map((r) => r.id)), first = Math.min(...[...this.finishes].filter(([id]) => !outside.has(id)).map(([, at]) => at)); // finis GM yang memakai cheat tidak menutup balapan
-      if (t > 12000 && (!left.length || t > 300000 || online.now - first > 36000)) net.reopen();
+      const t = online.now - net.meta.at, left = net.meta.grid.split(',').filter((id) => net.players.has(id) && !this.finishes.has(id)), first = Math.min(...this.finishes.values());
+      if (t > 12000 && (!left.length || t > 300000 || online.now - first > closingTime((first - net.meta.at) / 1000) * 1000 + 6000)) net.reopen();
     },
 
 
@@ -674,7 +672,7 @@ async function boot() {
     again() { if (this.mode === 'custom') this.race(); else if (this.mode === 'chase') this.queue('chase', map, this.target); else this.queue(this.mode); },
     leaveRace() {
       if (this.mode === 'online') { if (net) this.netRoom(); else this.home(); return; }
-      if (this.mode === 'ranked' && !this.scored && !cheats.used) { storage.rank(8); this._post(); }
+      if (this.mode === 'ranked' && !this.scored) { storage.rank(8); this._post(); }
       if (this.mode === 'custom') this.room(); else this.home();
     },
 
@@ -790,7 +788,7 @@ async function boot() {
       this.roster[0] = { ...playerLook(), lane: this.roster[0].lane, id: this.roster[0].id };
       characters = this.roster.map((look) => (look.remote ? new RemoteCharacter(assets, engine.scene, look) : new Character(physics, assets, engine.scene, look)));
       race.setup(characters, SKILL[live ? net.meta.skill : settings.skill] ?? SKILL.biasa);
-      race.apart = live; ui.cheats(storage.admin, false);
+      ui.cheats(storage.admin, false);
       characters[0].avatar.tag.visible = false;
       this.boxes = 0; this.scored = false; ui.raceKind(this.mode);
       input.reset(); input.enabled = false;
@@ -807,23 +805,21 @@ async function boot() {
       if (engine.paused || this.place !== 'race' || !['ready', 'racing', 'countdown'].includes(race.state)) return;
       engine.paused = true; input.enabled = false; input.reset(); input.releasePointer(); audio.steps(false);
       ui.show('pause');
-      if (cheats.used) document.getElementById('pauseNote').textContent = 'Cheat dipakai, jadi balapan ini tidak dihitung.';
     },
     // ---- cheat admin ----
     cheats() {
       if (!storage.admin || this.place !== 'race' || race.state !== 'racing') return;
-      this.pause(); this.cheatNote = this.mode === 'online' && !net?.host ? 'Di room online, cheat hanya bisa dipakai tuan room.' : this.mode === 'online' ? 'Semua pemain diberi tahu, dan kamu finis di luar peringkat.' : cheats.used ? 'Balapan ini tidak dihitung.' : 'Begitu dipakai, balapan ini tidak dihitung.';
+      this.pause(); this.cheatNote = this.mode === 'online' && !net?.host ? 'Di room online, cheat hanya bisa dipakai tuan room.' : this.mode === 'online' ? 'Hasil balapan tetap dihitung. Pemain lain tidak diberi tahu.' : 'Hasil balapan tetap dihitung: poin, rekor, koin, dan XP.';
       ui.cheatPanel(cheats.state, this.cheatNote); ui.show('cheat');
     },
     useCheat(key) {
       if (!storage.admin || this.place !== 'race' || race.state !== 'racing') return;
       const live = this.mode === 'online';
       if (live && !net?.host) { ui.cheatPanel(cheats.state, 'Di room online, cheat hanya bisa dipakai tuan room.'); return; }
-      if (!key.startsWith('go:')) { const text = cheats.toggle(key); this.sent = 0; ui.cheatPanel(cheats.state, `${text}. Balapan ini tidak dihitung.${key === 'fly' && cheats.state.fly ? ' Tahan Lompat untuk naik, ketuk Luncur untuk turun.' : ''}`); return; }
+      if (!key.startsWith('go:')) { const text = cheats.toggle(key); ui.cheats(true, true); ui.cheatPanel(cheats.state, `${text}.${key === 'fly' && cheats.state.fly ? ' Tahan Lompat untuk naik, ketuk Luncur untuk turun.' : ''}`); return; }
       if (live && race.time < 21 && key === 'go:win') { ui.cheatPanel(cheats.state, 'Saat online, finis baru diterima server setelah 20 detik.'); return; }
-      race.flag(race.player); this.sent = 0; this.resume();
-      // online: tanda cheat dikirim lebih dulu, supaya finisnya tidak memulai hitungan mundur pemain lain
-      this._later(live ? 400 : 0, () => { if (race.state !== 'racing') return; camera.snap(cheats.jump(key.slice(3)), race.player.character.facing); ui.fade(); });
+      this.resume(); ui.cheats(true, true);
+      camera.snap(cheats.jump(key.slice(3)), race.player.character.facing); ui.fade();
     },
     resume() {
       if (this.held) { this.held = false; if (race.state !== 'racing' && race.state !== 'countdown') return; input.enabled = race.state === 'racing'; input.lockPointer(); ui.show('hud'); return; }

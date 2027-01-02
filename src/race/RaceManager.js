@@ -3,7 +3,8 @@ import { Tracker } from '../maps/World.js';
 import { BotDriver } from '../ai/BotDriver.js';
 
 const local = new THREE.Vector3();
-const CLOSING_TIME = 30;
+/** Hitungan mundur setelah finis pertama: 30 detik, lebih lama kalau finisnya sangat cepat supaya pelari lain sempat sampai. */
+export const closingTime = (first) => Math.max(30, 95 - first);
 const remoteTick = (r, time) => { if (r.remote) r.character.clock = time; return r.remote; };
 
 /** Aturan balapan untuk semua pelari: start, peringkat, checkpoint, jatuh, kotak, dan finis. */
@@ -27,7 +28,7 @@ export class RaceManager {
       character.reset(r.slot, start.yaw);
       return r;
     });
-    this.player = this.runners[0]; this.frozen = false; this.apart = false;
+    this.player = this.runners[0]; this.frozen = false;
     this.time = 0; this.closing = null; this.lastHint = -9; this.placed = [];
     this.world.reset();
     for (const c of course.checkpoints) for (const f of c.flags) f.scale.setScalar(1);
@@ -70,14 +71,6 @@ export class RaceManager {
     }
   }
 
-  /** Tandai pelari yang memakai cheat. Saat online ia ditaruh di luar peringkat dan tidak memulai hitungan mundur. */
-  flag(r) {
-    if (r.cheat) return;
-    r.cheat = true; r.character.cheating = true;
-    if (this.apart && this.closing !== null && this.placed.every((x) => x.cheat)) this.closing = null;
-    this.events.cheat?.(r); this.#rank();
-  }
-
   /** Pindahkan pelari `ahead` meter dari sebuah garis. */
   teleport(r, { p, yaw }, ahead) {
     const at = p.clone().add({ x: Math.sin(yaw) * ahead, y: 0.6, z: Math.cos(yaw) * ahead });
@@ -87,14 +80,12 @@ export class RaceManager {
 
   #follow(r) {
     const c = r.character;
-    if (c.cheating) this.flag(r);
     if (c.position.distanceToSquared(r.at ?? c.position) > 100) r.tracker.locate(c.position);
     (r.at ??= new THREE.Vector3()).copy(c.position);
     r.tracker.update(c.position);
   }
 
-  /** Hitungan mundur dimulai pelari pertama yang finis, kecuali ia di luar peringkat. */
-  #startClosing(r) { if (this.closing !== null || (this.apart && r.cheat)) return false; this.closing = CLOSING_TIME; return true; }
+  #startClosing(r) { if (this.closing !== null) return false; this.closing = closingTime(r.time); return true; }
 
   /** Kabar finis dari HP lain. */
   finishRemote(id, seconds) {
@@ -102,8 +93,7 @@ export class RaceManager {
     if (!r || r.time !== null || !['racing', 'finished'].includes(this.state)) return;
     r.time = seconds; r.retired = false; r.gone = false; r.character.root.visible = true; r.tracker.progress = 1; r.coast = 0; r.character.celebrating = true;
     this.placed.push(r); this.placed.sort((a, b) => a.time - b.time);
-    if (r.character.cheating) this.flag(r);
-    if (this.#startClosing(r)) this.events.closing(r.name, CLOSING_TIME);
+    if (this.#startClosing(r)) this.events.closing(r.name, Math.round(this.closing));
     this.#rank();
   }
   /** Pelari lain keluar dari room di tengah balapan. */
@@ -135,7 +125,7 @@ export class RaceManager {
       this.placed.push(r); this.placed.sort((a, b) => a.time - b.time);
       c.celebrating = true;
       this.events.done?.(r);
-      if (this.#startClosing(r) && !mine) this.events.closing(r.name, CLOSING_TIME);
+      if (this.#startClosing(r) && !mine) this.events.closing(r.name, Math.round(this.closing));
       if (mine) { this.state = 'finished'; this.#rank(); this.events.finish(r, this.order); }
     }
   }
@@ -151,8 +141,7 @@ export class RaceManager {
 
   #rank() {
     const open = this.runners.filter((r) => r.time === null).sort((a, b) => a.retired - b.retired || b.tracker.progress - a.tracker.progress);
-    const all = [...this.placed, ...open];
-    this.order = this.apart ? [...all.filter((r) => !r.cheat), ...all.filter((r) => r.cheat)] : all;
+    this.order = [...this.placed, ...open];
   }
 
   /** Pelari saling dorong ringan, tidak bisa saling tembus. */
