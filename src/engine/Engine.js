@@ -32,6 +32,7 @@ export class Engine {
     this.paused = false;
     this.onUpdate = () => {};
     this.onRender = () => {};
+    this.covered = () => false;
     addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -57,6 +58,7 @@ export class Engine {
       requestAnimationFrame(frame);
       const elapsed = Math.max(0, Math.min((now - this.last) / 1000, 0.25)); // gambar pertama bisa bertanda waktu lebih lama dari start()
       this.last = now;
+      if (this.covered()) return; // tertutup layar pembuka: tidak perlu digambar
       this.advance(Math.min(elapsed, 0.1));
       if (!document.hidden) this.#adapt(elapsed);
     };

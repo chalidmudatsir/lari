@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#3d1b8a">
 <title>RUNIVERSE</title>
 <meta name="claude:search" content="RUNIVERSE is a playable third-person 3D obstacle race through a royal castle, a candy kingdom, a giant beanstalk and a forest. A player lobby has a shop, bag, runner picker, daily quests, records and account page; then up to eight anime chibi runners, friends online or bots, line up in a match room and then jump, double jump and slide past spinning arms, swinging pumpkins, moving and falling platforms to reach a castle gate first. Works with keyboard and mouse or a touch joystick, in Indonesian. Also called a parkour, platformer or fairy-tale running game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,700;1,800&family=Nunito:wght@700;900&display=swap">
@@ -20,16 +21,23 @@
 <body>
 <canvas id="view" aria-label="Arena balap 3D"></canvas>
 
+<div id="splash" aria-hidden="true">
+  <img class="hall" src="./src/ui/splash/hall.webp" alt="">
+  <div class="rush"></div>
+  <img class="runners" src="./src/ui/splash/runners.webp" alt="">
+</div>
+
 <section id="loading" class="screen">
   <div data-logo></div>
-  <div class="track"><div id="loadBar"></div></div>
-  <div id="loadText" role="status">Menyiapkan arena…</div>
+  <div class="foot">
+    <div id="loadText" role="status">Menyiapkan arena…</div>
+    <div class="track"><div id="loadBar"></div></div>
+  </div>
 </section>
 
 <main id="menu" class="screen" hidden>
   <h1 data-logo></h1>
   <div class="card">
-    <p>Balapan delapan pelari di negeri dongeng. Lompat, meluncur, dan jadilah yang pertama sampai.</p>
     <dl class="keys fine"><dt>WASD</dt><dd>Lari</dd><dt>Spasi</dt><dd>Lompat, dua kali untuk lompat ganda</dd><dt>Shift</dt><dd>Meluncur</dd><dt>Q / klik</dt><dd>Tahan untuk Dash</dd><dt>E</dt><dd>Fury</dd><dt>Mouse</dt><dd>Kamera</dd></dl>
     <dl class="keys coarse"><dt>Kiri</dt><dd>Joystick untuk lari</dd><dt>Kanan</dt><dd>Lompat, Dash, Luncur, Fury, geser kamera</dd></dl>
     <p id="hello" role="status" hidden></p>

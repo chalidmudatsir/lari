@@ -22,6 +22,15 @@ export class UI {
   show(name) {
     for (const s of this.screens) $(s).hidden = s !== name && !(s === 'hud' && name === 'pause');
     if (name !== 'menu' && name !== 'home') this.settings(false);
+    const title = name === 'loading' || name === 'menu';
+    $('splash').classList.toggle('off', !title);
+    this.paint(title ? '#3d1b8a' : ['home', 'panel', 'room'].includes(name) ? '#4aa8f2' : this.sky);
+  }
+
+  /** Warna di luar gambar: bilah peramban dan sisa layar saat HP diputar ikut warna langit. */
+  paint(color) {
+    document.body.style.backgroundColor = color;
+    document.querySelector('meta[name=theme-color]').content = color;
   }
 
   /** Tombol Google di layar judul. */

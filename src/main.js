@@ -77,6 +77,7 @@ async function boot() {
     await assets.loadAll(next.assets);
     world?.dispose();
     map = next;
+    ui.sky = `#${next.sky.top.toString(16).padStart(6, '0')}`;
     physics = new Physics();
     world = new World({
       scene: engine.scene, physics, assets, map,
@@ -813,6 +814,10 @@ async function boot() {
 
   game.menu();
   plaza.frame(engine.camera, 10, true, false);
+  engine.advance(0.016); // siapkan lobi selagi tertutup, supaya masuknya mulus
+  // iOS kadang menyisakan halaman tergeser setelah HP diputar
+  addEventListener('orientationchange', () => setTimeout(() => { scrollTo(0, 0); engine.resize(); }, 350));
+  engine.covered = () => game.place === 'menu';
   engine.start();
   ui.google({ show: online.configured, name: '', busy: true });
   online.start(onUser, { config: () => game._config(), gift: (gift) => game._gift(gift) });
