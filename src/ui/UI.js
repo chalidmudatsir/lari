@@ -6,7 +6,7 @@ export class UI {
     this.screens = ['loading', 'menu', 'home', 'panel', 'room', 'story', 'hud', 'pause', 'result'];
     this.touch = { stickZone: $('stickZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), lookZone: $('lookZone'), jump: $('jump'), slide: $('slide'), fury: $('fury'), dash: $('dash') };
     for (const [id, action] of Object.entries({
-      enter: 'home', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause',
+      enter: 'home', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause', google: 'signIn',
     })) $(id).addEventListener('click', () => actions[action]());
     $('openSettings').addEventListener('click', () => this.settings(true));
     $('closeSettings').addEventListener('click', () => this.settings(false));
@@ -22,6 +22,12 @@ export class UI {
   show(name) {
     for (const s of this.screens) $(s).hidden = s !== name && !(s === 'hud' && name === 'pause');
     if (name !== 'menu' && name !== 'home') this.settings(false);
+  }
+
+  /** Tombol Google di layar judul. */
+  google({ show, name, busy, error = '' }) {
+    $('google').hidden = !show || Boolean(name); $('google').disabled = busy; $('hello').hidden = !name && !error; $('hello').textContent = error || (name ? `Halo, ${name}!` : '');
+    $('enter').textContent = show && !name ? 'Main sebagai tamu' : 'Masuk lobi'; $('enter').classList.toggle('primary', !show || Boolean(name));
   }
 
   progress(value) { $('loadBar').style.width = `${Math.round(value * 100)}%`; }
@@ -47,9 +53,9 @@ export class UI {
 
   /** Tombol jeda dan hasil menyesuaikan jenis balapan. */
   raceKind(kind) {
-    const room = kind === 'custom', ranked = kind === 'ranked';
-    $('restart').hidden = ranked; $('toRoom').textContent = $('resultRoom').textContent = room ? 'Ke room' : 'Ke lobi';
-    $('pauseNote').textContent = ranked ? 'Keluar sekarang dihitung finis terakhir dan mengurangi poin.' : ''; $('pauseNote').hidden = !ranked;
+    const online = kind === 'online', room = kind === 'custom' || online, ranked = kind === 'ranked';
+    $('restart').hidden = ranked || online; $('again').hidden = online; $('resultRoom').classList.toggle('primary', online); $('toRoom').textContent = $('resultRoom').textContent = room ? 'Ke room' : 'Ke lobi';
+    $('pauseNote').textContent = ranked ? 'Keluar sekarang dihitung finis terakhir dan mengurangi poin.' : online ? 'Balapan online tetap berjalan selama menu ini terbuka.' : ''; $('pauseNote').hidden = !ranked && !online;
   }
 
   /** Pintu cerita menutup layar selagi arena dipasang. */
@@ -57,8 +63,8 @@ export class UI {
 
   raceStart(runners) {
     $('place').lastElementChild.textContent = `/${runners.length}`;
-    $('rail').replaceChildren(...runners.map((r) => element('i', { className: r.bot ? '' : 'me', color: r.color, text: r.name[0] })));
-    this.rows = new Map(runners.map((r) => [r, element('li', { className: r.bot ? '' : 'me' }, element('i', { color: r.color }), element('span', { text: r.name }))]));
+    $('rail').replaceChildren(...runners.map((r) => element('i', { className: r.mine ? 'me' : '', color: r.color, text: r.name[0] })));
+    this.rows = new Map(runners.map((r) => [r, element('li', { className: r.mine ? 'me' : '' }, element('i', { color: r.color }), element('span', { text: r.name }))]));
     $('order').replaceChildren(...this.rows.values());
     this.lastOrder = '';
   }
@@ -106,7 +112,7 @@ export class UI {
   ranking(race, note) {
     const mine = race.order.indexOf(race.player) + 1;
     $('resultTitle').textContent = race.player.retired ? 'Waktu habis' : race.runners.length === 1 ? 'Selesai!' : mine === 1 ? 'Juara satu!' : `Peringkat ${mine}`;
-    $('ranking').replaceChildren(...race.order.map((r, i) => element('li', { className: r.bot ? '' : 'me' },
+    $('ranking').replaceChildren(...race.order.map((r, i) => element('li', { className: r.mine ? 'me' : '' },
       element('span', { text: i + 1 }), element('i', { color: r.color }), element('span', { text: r.name }),
       element('span', { text: r.time !== null ? formatTime(r.time) : r.retired ? 'Tidak finis' : `Berlari ${Math.round(r.tracker.progress * 100)}%` }))));
     $('resultNote').textContent = note;

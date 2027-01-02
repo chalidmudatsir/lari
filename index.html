@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>RUNIVERSE</title>
-<meta name="claude:search" content="RUNIVERSE is a playable third-person 3D obstacle race through a royal castle, a candy kingdom, a giant beanstalk and a forest. A player lobby has a shop, bag, runner picker, daily quests, records and account page; then up to eight anime chibi runners, all but one of them bots, line up in a match room and then jump, double jump and slide past spinning arms, swinging pumpkins, moving and falling platforms to reach a castle gate first. Works with keyboard and mouse or a touch joystick, in Indonesian. Also called a parkour, platformer or fairy-tale running game.">
+<meta name="claude:search" content="RUNIVERSE is a playable third-person 3D obstacle race through a royal castle, a candy kingdom, a giant beanstalk and a forest. A player lobby has a shop, bag, runner picker, daily quests, records and account page; then up to eight anime chibi runners, friends online or bots, line up in a match room and then jump, double jump and slide past spinning arms, swinging pumpkins, moving and falling platforms to reach a castle gate first. Works with keyboard and mouse or a touch joystick, in Indonesian. Also called a parkour, platformer or fairy-tale running game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,700;1,800&family=Nunito:wght@700;900&display=swap">
 <link rel="stylesheet" href="./src/ui/style.css">
 <link rel="stylesheet" href="./src/ui/hub.css">
@@ -32,6 +32,8 @@
     <p>Balapan delapan pelari di negeri dongeng. Lompat, meluncur, dan jadilah yang pertama sampai.</p>
     <dl class="keys fine"><dt>WASD</dt><dd>Lari</dd><dt>Spasi</dt><dd>Lompat, dua kali untuk lompat ganda</dd><dt>Shift</dt><dd>Meluncur</dd><dt>Q / klik</dt><dd>Tahan untuk Dash</dd><dt>E</dt><dd>Fury</dd><dt>Mouse</dt><dd>Kamera</dd></dl>
     <dl class="keys coarse"><dt>Kiri</dt><dd>Joystick untuk lari</dd><dt>Kanan</dt><dd>Lompat, Dash, Luncur, Fury, geser kamera</dd></dl>
+    <p id="hello" role="status" hidden></p>
+    <button id="google" class="google" hidden><svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.5c0-1.6-.2-3.1-.4-4.5H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 31.8 47 24.5z"/><path fill="#FBBC05" d="M10.5 28.6A14.5 14.5 0 0 1 9.8 24c0-1.6.3-3.1.8-4.6l-8-6.2A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-8 6.2C6.5 42.6 14.6 48 24 48z"/></svg>Masuk dengan Google</button>
     <button id="enter" class="primary">Masuk lobi</button>
     <button id="openSettings">Pengaturan</button>
   </div>
@@ -54,7 +56,7 @@
     <button class="play" data-icon="play" data-do="enterRoom" data-arg="quick"><strong>MAIN</strong></button>
     <button class="casual" data-icon="flag" data-do="queue" data-arg="casual"><span><b>Balap Santai</b><small>Langsung ke arena acak</small></span></button>
     <button class="ranked" data-icon="crown" data-do="queue" data-arg="ranked"><span><b>Balap Peringkat</b><small id="rankedInfo"></small></span></button>
-    <button class="custom" data-icon="people" data-do="open" data-arg="match"><span><b>Room Sendiri</b><small>Atur arena dan lawan</small></span></button>
+    <button class="custom" data-icon="people" data-do="open" data-arg="match"><span><b>Main Bareng</b><small>Online dengan teman</small></span></button>
   </div>
   <div class="cards">
     <button class="tile" data-do="open" data-arg="quests"><span class="head" data-icon="calendar"><b>Misi Harian</b><small id="questCount"></small></span><em data-badge="quests" hidden></em><span id="questList"></span></button>
@@ -84,7 +86,7 @@
 <main id="room" class="screen" hidden>
   <div class="top">
     <button class="exit" data-do="home" data-lock>‹ Lobi</button>
-    <div class="sign"><button class="round" data-do="map" data-arg="-1" data-lock aria-label="Arena sebelumnya">‹</button><div><small id="roomHost"></small><h2 id="mapName"></h2><span id="mapInfo"></span></div><button class="round" data-do="map" data-arg="1" data-lock aria-label="Arena berikutnya">›</button></div>
+    <div class="sign"><button class="round" data-do="map" data-arg="-1" data-lock aria-label="Arena sebelumnya">‹</button><div><button id="roomCode" data-do="share" hidden></button><small id="roomHost"></small><h2 id="mapName"></h2><span id="mapInfo"></span></div><button class="round" data-do="map" data-arg="1" data-lock aria-label="Arena berikutnya">›</button></div>
     <b class="coins"></b>
   </div>
   <div class="dock">

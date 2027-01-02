@@ -10,7 +10,7 @@ const digest = async (text) => [...new Uint8Array(await crypto.subtle.digest('SH
 
 const STARTER = ITEMS.filter((i) => i.starter).map((i) => i.id);
 
-const KEY = 'runiverse:v1';
+const KEY = 'runiverse:v1'; // tamu; simpanan akun memakai KEY:uid
 const number = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? v : fallback);
 const fresh = () => ({
   coins: 300, gems: 20, xp: 0, owned: [...STARTER], worn: { head: STARTER[0] }, best: {}, times: {}, feats: [], since: today(),
@@ -61,14 +61,32 @@ function read(saved) {
 }
 
 /**
- * Penyimpanan pemain di peramban ini. Kelas ini satu-satunya pintu data, sehingga
- * mode online nanti bisa menggantinya dengan server tanpa mengubah modul lain.
+ * Data pemain. Tamu tersimpan di peramban ini; setelah login Google, tiap perubahan
+ * juga dikirim ke akunnya lewat onSave.
  */
 export class Storage {
-  constructor() {
-    this.data = fresh();
-    try { this.data = read(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch { /* penyimpanan diblokir: main tetap bisa, hanya tidak tersimpan */ }
+  constructor() { this.key = KEY; this.account = null; this.admin = false; this.data = read(this.#local(KEY)); }
+
+  #local(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; /* penyimpanan diblokir: main tetap bisa, hanya tidak tersimpan */ } }
+
+  /** Simpanan tamu di perangkat ini, bila sudah pernah dipakai bermain. */
+  get guest() { const d = this.#local(KEY); return d && String(d.at ?? d.xp) !== this.#skipped && (d.stats?.races || d.stats?.solo || d.premium?.length) ? read(d) : null; }
+  /** Data tamu yang sudah ditolak saat login, supaya tidak ditanyakan lagi tiap kali gim dibuka. */
+  get #skipped() { try { return localStorage.getItem(`${KEY}:skip`); } catch { return null; } }
+  /** Simpanan akun: yang terbaru antara server dan salinan di perangkat ini. */
+  newest(uid, cloud) { const copy = this.#local(`${KEY}:${uid}`); return [cloud, copy].filter(Boolean).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null; }
+  /** Pindah ke akun. Tanpa data lama, kemajuan tamu ikut dibawa lalu simpanan tamu dikosongkan. */
+  attach(uid, saved, { admin, name, fromGuest = false }) {
+    if (!saved || fromGuest) { saved = this.#local(KEY) ?? {}; try { localStorage.removeItem(KEY); } catch { /* abaikan */ } }
+    else if (this.guest) { const d = this.#local(KEY); try { localStorage.setItem(`${KEY}:skip`, String(d.at ?? d.xp)); } catch { /* abaikan */ } }
+    const data = read(saved); data.admin = '';
+    if (data.settings.name === 'Pelari' && name) data.settings.name = name.trim().split(/\s+/)[0].slice(0, 12);
+    this.key = `${KEY}:${uid}`; this.account = uid; this.admin = admin;
+    this.#replace(data);
+    if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi');
   }
+  /** Keluar dari akun: kembali ke simpanan tamu. */
+  detach() { this.key = KEY; this.account = null; this.admin = false; this.#replace(read(this.#local(KEY))); if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi'); }
 
   get settings() { return this.data.settings; }
   get coins() { return this.data.coins; }
@@ -92,8 +110,8 @@ export class Storage {
   #give({ coins = 0, gems = 0, item }) { this.#earn(coins); this.data.gems += gems; if (item && !this.data.owned.includes(item)) this.data.owned.push(item); this.#save(); }
 
   // ---- karakter ----
-  /** Periksa kode admin yang tersimpan; dipanggil sekali saat gim dibuka. */
-  async verify() { this.admin = Boolean(this.data.admin) && (await digest(this.data.admin).catch(() => '')) === ADMIN; if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi'); }
+  /** Kode admin hanya berlaku selama login Google belum tersedia; setelah itu admin dikenali dari Gmail. */
+  async verify(codes) { this.admin = codes && Boolean(this.data.admin) && (await digest(this.data.admin).catch(() => '')) === ADMIN; if (!this.owns(this.settings.hero)) this.setSetting('hero', 'fumi'); }
   async enterAdmin(code) { const text = code.trim().toUpperCase(), ok = (await digest(text).catch(() => '')) === ADMIN; if (ok) { this.data.admin = text; this.admin = true; this.#save(); } return ok; }
   owns(id) { const hero = HEROES.find((h) => h.id === id); return Boolean(hero) && (!hero.premium || Boolean(this.admin) || this.data.premium.includes(id)); }
   buyHero(id, purse) {
@@ -230,7 +248,7 @@ export class Storage {
     } catch { return false; }
   }
 
-  wipe() { this.#replace(fresh()); this.admin = false; }
+  wipe() { const admin = this.account && this.admin; this.#replace(fresh()); this.admin = admin; }
 
   /** Objek settings dipakai bersama modul lain, jadi isinya yang diganti, bukan objeknya. */
   #replace(data) { const { settings } = this.data; Object.assign(settings, data.settings); this.data = { ...data, settings }; this.#save(); }
@@ -239,5 +257,5 @@ export class Storage {
     if (this.data.event.week !== week()) this.data.event = { week: week(), count: 0, claimed: [] };
     if (this.data.ranked.season !== season()) this.data.ranked = { season: season(), points: START_POINTS, races: 0 };
   }
-  #save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* abaikan */ } }
+  #save() { this.data.at = Date.now(); try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch { /* abaikan */ } if (this.account) this.onSave?.(this.data); }
 }

@@ -8,7 +8,7 @@ import { World } from './maps/World.js';
 import { MAPS, mapById } from './maps/index.js';
 import { Character } from './character/Character.js';
 import { BOT_NAMES, FREE_HEROES, HEROES, PREMIUM, heroById, pickBot } from './character/roster.js';
-import { physique } from './character/growth.js';
+import { COSTUMES, physique } from './character/growth.js';
 import { ITEMS, itemById } from './character/Wardrobe.js';
 import { FollowCamera } from './camera/FollowCamera.js';
 import { Lobby } from './lobby/Lobby.js';
@@ -18,29 +18,38 @@ import { RaceManager } from './race/RaceManager.js';
 import { SKILL } from './ai/BotDriver.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Storage } from './backend/Storage.js';
+import { Online } from './net/Online.js';
+import { Room } from './net/Room.js';
+import { RemoteCharacter, encode } from './net/RemoteCharacter.js';
 import { UI } from './ui/UI.js';
 import { Hub } from './ui/Hub.js';
 import { formatTime } from './ui/dom.js';
+import { levelOf } from './progress/Quests.js';
 import { CALENDAR, EVENT, EXCHANGE, board, featured, reward, seasonName, tier } from './progress/Live.js';
 
 const canvas = document.getElementById('view'), sheet = document.getElementById('sheet');
 const LANES = [3, 4, 2, 5, 1, 6, 0, 7]; // pemain di tengah, bot mengisi ke samping
 const picture = (path) => { const url = new URL(`assets/${path}`, document.baseURI).href; return globalThis.RUNIVERSE_URLS?.[url] ?? url; };
+const COLORS = ['#58b7ff', '#ff6fa5', '#7ddc6f', '#b98cff', '#ff9a4d', '#4fe0d0', '#f4e45c', '#ff7a7a'];
+/** Kode room dari tautan undangan (?room=ABCD). */
+let invite = new URLSearchParams(location.search).get('room')?.toUpperCase().match(/^[A-Z]{4}$/)?.[0] ?? null;
 const mapPhoto = (map) => picture(`maps/${map.id}.jpg`);
 
 async function boot() {
   const storage = new Storage(), { settings } = storage;
-  await storage.verify();
+  const online = new Online();
+  let net = null; // room online yang sedang dimasuki
+  await storage.verify(!online.configured);
   const audio = new AudioManager();
   audio.setMuted(settings.muted);
   let game = null;
   const call = (name) => (...args) => game?.[name](...args);
   const act = (...names) => Object.fromEntries(names.map((name) => [name, call(name)]));
   const ui = new UI({
-    ...act('home', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
+    ...act('home', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
     setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
   }, settings);
-  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
+  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
   hub.onName = call('rename');
   ui.show('loading');
 
@@ -95,6 +104,7 @@ async function boot() {
       hint: (text) => ui.hint(text),
       box: () => { game.boxes++; audio.play('coin', { volume: 0.6, rate: 1.2 }); },
       closing: (name, seconds) => ui.flash(`${name} finis! Sisa ${seconds} detik`, 'small'),
+      done: (r) => { if (game.mode === 'online' && (r.mine || r.bot)) net?.finish(r.id, r.time); },
       fall: (r) => { camera.snap(r.character.position, r.safe.yaw); ui.fade(); ui.flash('Jatuh!', 'small'); audio.play('fall'); },
       checkpoint: (n, of, at) => {
         ui.flash(`Checkpoint ${n}/${of}`, 'small gold'); audio.play('coin', { volume: 0.8 });
@@ -103,15 +113,13 @@ async function boot() {
       finish: (r, order) => {
         input.enabled = false; input.reset(); input.releasePointer();
         const place = order.indexOf(r) + 1;
-        const won = storage.finishRace({ map: map.id, place, runners: order.length, time: r.time, falls: r.falls, boxes: game.boxes, double: featured(MAPS) === map, ranked: game.mode === 'ranked' });
-        game.scored = true;
         ui.flash(r.retired ? 'Waktu habis!' : place === 1 && order.length > 1 ? 'Juara!' : 'Finis!', 'gold');
         if (!r.retired) {
           [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => audio.chime(f, 0.9, 0.3), i * 130));
           particles.burst(r.character.position, 24, { lift: 9, speed: 6, size: 1.6 });
         }
-        const rival = game.target, beat = rival && !r.retired && r.time < rival.time;
-        game.note = [won.points !== null && `${won.points >= 0 ? '+' : ''}${won.points} poin peringkat (${storage.ranked.points}).`, rival && (beat ? `Kamu mengalahkan waktu ${rival.name}!` : `Waktu ${rival.name} ${formatTime(rival.time)} belum terkejar.`), `+${won.coins} koin, +${won.xp} XP.`, won.level && `Naik ke level ${won.level}! Bonus ${won.bonus} koin dan ${won.gems} permata.`, won.record && 'Rekor waktu baru!', ...won.news].filter(Boolean).join(' ');
+        // Online: beri waktu sebentar supaya kabar finis pemain lain yang hampir bersamaan ikut dihitung
+        if (game.mode === 'online') { const { token } = game; setTimeout(() => { if (game.token === token) game._reward(r); }, 900); } else game._reward(r);
         game.resultAt = clock + 1.9;
       },
     },
@@ -122,10 +130,53 @@ async function boot() {
   /** Foto pelari premium sudah disiapkan sebagai gambar, jadi modelnya tidak perlu diunduh hanya untuk daftar. */
   const portrait = (id) => (heroById(id).premium ? picture(`portrait/${id}.webp`) : photos.hero(id));
   const playerLook = (id = settings.hero) => { const h = heroById(id), growth = storage.growth(h.id); return { costume: growth.costume, traits: physique(h, growth, { upgrades: game?.mode !== 'ranked' }), lane: LANES[0], name: settings.name, hero: h.id, bot: false, color: '#ffc94d', tint: null, worn: h.premium && storage.wardrobe.worn.head === 'goggles' ? { ...storage.wardrobe.worn, head: undefined } : storage.wardrobe.worn }; /* pelari premium punya penutup kepala sendiri */ };
+  // ---- online ----
+  const parse = (text) => { try { return JSON.parse(text) ?? {}; } catch { return {}; } };
+  const wornOf = (worn) => Object.fromEntries(Object.entries(worn ?? {}).filter(([slot, id]) => itemById(id)?.slot === slot));
+  /** Penampilan yang dikirim ke room. */
+  const netLook = () => { const l = playerLook(); return { n: settings.name, h: l.hero, c: l.costume, v: storage.level.level, w: JSON.stringify(wornOf(l.worn)), a: online.admin }; };
+  const netRoster = (only) => {
+    const list = [...net.players].filter(([id]) => !only || only.includes(id)), taken = list.map(([, p]) => p.l);
+    const players = list.map(([id, p]) => (id === net.me ? { ...playerLook(), id, lane: p.l, host: id === net.meta.host, admin: p.a }
+      : { id, lane: p.l, name: String(p.n), hero: heroById(p.h).id, costume: COSTUMES[p.c] ? p.c : 0, worn: wornOf(parse(p.w)), color: COLORS[p.l], tint: null, bot: false, remote: true, host: id === net.meta.host, admin: p.a }));
+    const bots = net.bots.filter((b) => !taken.includes(b.lane)).map((b) => ({ id: `bot${b.lane}`, lane: b.lane, name: String(b.name).slice(0, 12), hero: FREE_HEROES.find((h) => h.id === b.hero)?.id ?? 'fumi', color: COLORS[b.lane], tint: b.tint ? '#b9c4ff' : null, worn: wornOf(b.worn), bot: true, remote: !net.host }));
+    return [...players.sort((a, b) => (b.id === net.me) - (a.id === net.me)), ...bots];
+  };
+  const loadHeroes = (roster) => assets.loadAll([...new Set(roster.map((l) => l.hero).filter((id) => heroById(id).premium))]);
+
+  /** Dipanggil tiap kali status login berubah. */
+  const onUser = async (user) => {
+    const greet = (extra = {}) => ui.google({ show: online.configured && !online.failed, name: storage.account ? settings.name : '', ...extra });
+    if (!user) { if (storage.account) { await game.quit(); storage.detach(); game._reloaded(); } greet(); game._refresh(); return; }
+    if (storage.account === user.uid) { greet(); return; }
+    greet({ busy: true });
+    let cloud = null;
+    try { cloud = await online.load(); } catch (error) { console.warn(error); greet({ error: 'Akun belum bisa dihubungi. Periksa internet lalu coba lagi.' }); return; }
+    const saved = storage.newest(user.uid, cloud), guest = storage.guest;
+    const enter = (fromGuest) => {
+      storage.attach(user.uid, saved, { admin: online.admin, name: user.displayName, fromGuest });
+      storage.onSave = (data) => online.save(data);
+      online.save(storage.data); game._post(); game._reloaded(); greet(); game._refresh();
+      online.readBoard().then((fresh) => { if (fresh) game._refresh(); }).catch((e) => console.warn(e));
+    };
+    if (saved && guest) { game.choice = { enter, account: saved, guest }; game.open('choose'); } else enter(false);
+  };
+
   const clearRace = () => { race.stop(); for (const c of characters) c.dispose(); characters = []; };
 
   game = {
     place: 'menu', mode: 'custom', slideAt: 0, roster: [], readyLanes: new Set(), timers: [],
+
+    /** Hadiah setelah finis, dihitung dari urutan terakhir. */
+    _reward(r) {
+      const order = race.order, place = order.indexOf(r) + 1;
+      const won = storage.finishRace({ map: map.id, place, runners: order.filter((x) => !x.gone).length, time: r.time, falls: r.falls, boxes: this.boxes, double: featured(MAPS) === map, ranked: this.mode === 'ranked' });
+      this.scored = true;
+      if (won.points !== null) this._post();
+      const rival = this.target, beat = rival && !r.retired && r.time < rival.time;
+      this.note = [won.points !== null && `${won.points >= 0 ? '+' : ''}${won.points} poin peringkat (${storage.ranked.points}).`, rival && (beat ? `Kamu mengalahkan waktu ${rival.name}!` : `Waktu ${rival.name} ${formatTime(rival.time)} belum terkejar.`), `+${won.coins} koin, +${won.xp} XP.`, won.level && `Naik ke level ${won.level}! Bonus ${won.bonus} koin dan ${won.gems} permata.`, won.record && 'Rekor waktu baru!', ...won.news].filter(Boolean).join(' ');
+      if (this.resultAt && clock > this.resultAt) ui.ranking(race, this.note);
+    },
 
     menu() { this._leave(); this.place = 'menu'; this._plaza(); ui.show('menu'); },
 
@@ -133,7 +184,8 @@ async function boot() {
     home() {
       audio.unlock();
       this._leave();
-      this.place = 'home'; this.from = 'home';
+      if (net) this.quit();
+      this.place = 'home'; this.from = 'home'; if (this.mode === 'online') this.mode = 'custom';
       this._plaza();
       plaza.face(false);
       const hero = heroById(settings.hero), heroPhoto = portrait, points = storage.ranked.points, { daily } = storage.quests;
@@ -145,11 +197,142 @@ async function boot() {
       ];
       hub.slide(this.slides, this.slideAt); this.slideClock = clock;
       ui.show('home');
+      if (invite && online.configured) { if (storage.account) this.joinRoom(invite); else if (!this.invited) { this.invited = true; this.open('match'); this.netNote = `Masuk dengan Google untuk bergabung ke room ${invite}.`; this._panel(); } }
     },
+
+    // ---- akun Google dan main online ----
+    async signIn() {
+      if (online.user && !storage.account) { onUser(online.user); return; }
+      const error = await online.signIn();
+      if (!error) return;
+      this.netNote = this.accountNote = error;
+      ui.google({ show: true, name: '', error });
+      if (this.place === 'panel') this._panel();
+    },
+    async signOut() { await this.quit(); await online.signOut(); },
+    /** Data mana yang dipakai setelah login: 'account' atau 'guest'. */
+    keep(which) { const { choice } = this, invited = invite; this.choice = null; choice?.enter(which === 'guest'); if (!invited) this.home(); },
+    _refresh() {
+      if (invite && storage.account && (this.place === 'home' || this.place === 'panel')) { this.open('match'); this.joinRoom(invite); return; }
+      if (this.place === 'home') this.home(); else if (this.place === 'panel') this._panel();
+    },
+    _post() { if (storage.account) online.postRank({ name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points }); },
+
+    async refreshRooms() {
+      if (!storage.account) return;
+      try { this.rooms = await online.openRooms(); } catch (error) { console.warn(error); this.rooms = []; this.netNote = 'Daftar room belum bisa dimuat. Periksa internetmu.'; }
+      if (this.place === 'panel' && this.kind === 'match') this._panel();
+    },
+    privacy(value) { this.secret = value === 'secret'; this._panel(); },
+    async hostRoom() { await this._connect((room) => room.create({ map: settings.map, skill: settings.skill, open: !this.secret, look: netLook() })); },
+    async joinRoom(code) {
+      const text = (code || hub.roomInput).trim().toUpperCase();
+      if (!/^[A-Z]{4}$/.test(text)) { this.netNote = 'Kode room terdiri dari 4 huruf.'; this._panel(); return; }
+      await this._connect((room) => room.join(text, netLook()));
+    },
+    async _connect(run) {
+      if (this.busy || net || !storage.account) return;
+      this.busy = true; this.netNote = 'Menyambungkan…'; if (this.place === 'panel') this._panel();
+      if (invite) { invite = null; history.replaceState(null, '', location.pathname); }
+      const room = new Room(online, {
+        changed: () => this._netChanged(room), race: (meta) => this._netRace(meta),
+        moved: (id, text) => race.runners.find((x) => x.id === id && x.remote)?.character.receive(text),
+        finished: (id, ms) => { this.finishes.set(id, online.now); if (this.mode === 'online' && id !== room.me) race.finishRemote(id, ms / 1000); },
+        kicked: () => { net = null; this.home(); this.open('match'); this.netNote = 'Kamu keluar dari room. Sambungan terputus atau tuan room mengeluarkanmu.'; this._panel(); },
+      });
+      try { net = room; this.finishes = new Map(); this.line = ''; await run(room); this.netNote = ''; this.busy = false; await this.netRoom(); }
+      catch (error) {
+        console.warn(error); net = null; this.busy = false; room.leave();
+        this.netNote = { 'tidak ada': 'Room itu tidak ada atau sudah bubar.', penuh: 'Room sudah penuh.' }[error.message] ?? 'Belum tersambung. Periksa internet, lalu coba lagi.';
+        if (this.place !== 'panel' || this.kind !== 'match') this.open('match');
+        this._panel();
+      }
+    },
+    async quit() { const room = net; net = null; if (room) await room.leave(); },
+
+    /** Tampilan ruang online. */
+    async netRoom() {
+      audio.unlock(); this._leave();
+      this.place = 'room'; this.from = 'room'; this.mode = 'online'; this.target = null; this.asking = null; this.line = ''; this.temp = true;
+      this._outside(); world.visible = false;
+      lobby.show([]); ui.show('room');
+      net.dress(netLook());
+      await this._netChanged(net);
+    },
+    async _netChanged(room) {
+      if (room !== net || !net.meta || !net.ready || this.place !== 'room') return;
+      if (net.host) { const lanes = [...net.players.values()].map((p) => p.l), bots = net.bots, left = bots.filter((b) => !lanes.includes(b.lane)); if (left.length < bots.length) { net.setBots(left); return; } }
+      const next = mapById(net.meta.map);
+      if (next !== map && !this.busy) { await this._map(next, false); if (room !== net || this.place !== 'room') return; }
+      this.roster = netRoster();
+      const line = JSON.stringify(this.roster.map(({ id, lane, name, hero, costume, worn }) => [id, lane, name, hero, costume, worn]));
+      if (line !== this.line) {
+        this.line = line;
+        await loadHeroes(this.roster).catch((e) => console.warn(e));
+        if (room !== net || this.place !== 'room' || this.line !== line) return;
+        lobby.show(this.roster); this.shownReady = new Set(); this.seen ??= new Map();
+      }
+      this.roster.forEach((l, i) => {
+        const p = net.players.get(l.id), on = l.bot || Boolean(p?.r) || l.host;
+        if (on !== this.shownReady.has(l.id)) { lobby.ready(i, on); this.shownReady[on ? 'add' : 'delete'](l.id); }
+        if (p?.e && this.seen.get(l.id) !== p.e) { this.seen.set(l.id, p.e); const state = p.e.split(':')[0]; if (['cheer', 'wave', 'sit'].includes(state)) lobby.emote(i, state); }
+      });
+      this._room();
+    },
+    async share() {
+      const url = `${location.origin}${location.pathname}?room=${net.code}`, text = `Balapan di RUNIVERSE, yuk! Kode room: ${net.code}`;
+      try { if (navigator.share) await navigator.share({ title: 'RUNIVERSE', text, url }); else { await navigator.clipboard.writeText(`${text}\n${url}`); hub.shared(); } } catch { /* dibatalkan: kodenya tetap terlihat */ }
+    },
+
+    async _netRace(meta) {
+      const room = net;
+      audio.unlock(); this._leave(); this.place = 'queue'; this.mode = 'online'; this.netAt = meta.at; this.finishes = new Map(); this.sent = 0;
+      const token = (this.token = {}); this.busy = true;
+      ui.storyWait('Balapan dimulai…');
+      try {
+        await new Promise((done) => setTimeout(done, 60));
+        this._outside(); lobby.hide();
+        const next = mapById(meta.map); if (next !== map) await openMap(next);
+        this.roster = netRoster(meta.grid.split(','));
+        await loadHeroes(this.roster);
+      } finally { this.busy = false; }
+      if (room !== net || this.token !== token) return;
+      await this.race(true);
+    },
+    /** Samakan waktu dengan server dan kirim posisi. */
+    _netTick(dt) {
+      if (!net) return;
+      const t = (online.now - this.netAt) / 1000, pull = (have, want) => { const gap = want - have; return Math.abs(gap) > 0.5 ? want : have + Math.max(-0.1 * dt, Math.min(0.1 * dt, gap)); };
+      world.time = pull(world.time, 20 + t);
+      if (race.state === 'countdown') { if (Math.abs(race.count + t) > 0.1) race.count = Math.min(3.99, Math.max(0, -t)); return; }
+      if (race.state !== 'racing' && race.state !== 'finished') return;
+      race.time = pull(race.time, t);
+      if ((this.sent -= dt) <= 0) {
+        this.sent = 0.1; this.beat = (this.beat ?? 0) + 1;
+        const moves = {};
+        for (const x of race.runners) if (!x.remote && (x.mine ? x.time === null || t - x.time < 3 : this.beat % 2 && (x.time === null || t - x.time < 3))) moves[x.id] = encode(x.character, t);
+        if (Object.keys(moves).length) net.publish(moves);
+      }
+      for (const x of race.runners) {
+        if (!x.remote || x.time !== null || t < 4) continue;
+        const lost = (!x.id.startsWith('bot') && !net.players.has(x.id)) || performance.now() - x.character.last > 9000;
+        if (lost && !x.retired) race.dropRemote(x.id); else if (!lost && x.gone) race.returnRemote(x.id);
+      }
+    },
+    /** Tuan room membuka kembali ruang setelah semua selesai. */
+    _netWatch() {
+      if (!net?.ready || !net.meta) return;
+      const mine = net.players.get(net.me);
+      if (net.meta.state === 'race' && mine?.r) net.setReady(false);
+      if (!net.host || net.meta.state !== 'race') return;
+      const t = online.now - net.meta.at, left = net.meta.grid.split(',').filter((id) => net.players.has(id) && !this.finishes.has(id)), first = Math.min(...this.finishes.values());
+      if (t > 12000 && (!left.length || t > 300000 || online.now - first > 36000)) net.reopen();
+    },
+
 
     turn(step) { this.slideAt = (this.slideAt + Number(step) + this.slides.length) % this.slides.length; this.slideClock = clock; hub.slide(this.slides, this.slideAt); },
     slide() { this.slides[this.slideAt].go(); },
-    _board() { return board({ names: BOT_NAMES, heroes: FREE_HEROES, me: { name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points } }); },
+    _board() { return board({ names: BOT_NAMES, heroes: FREE_HEROES, others: online.board, me: { name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points } }); },
     _badges() {
       const event = storage.event.prizes.filter((p) => p.done && !p.claimed).length, mail = storage.mails.filter((m) => !m.read).length, calendar = storage.calendar.ready ? 1 : 0, quests = storage.claimable;
       return { quests, mail, calendar, event, news: (quests ? 1 : 0) + (mail ? 1 : 0) + calendar + (event ? 1 : 0) };
@@ -160,14 +343,17 @@ async function boot() {
       if (this.busy || this.readyLanes.size) return;
       if (this.place !== 'panel') this.from = this.place === 'room' ? 'room' : 'home';
       this.place = 'panel';
-      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', quests: 'daily', records: 'season' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
+      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured ? 'bot' : 'online', quests: 'daily', records: 'season' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
       if (kind === 'match') this.plan = { map: settings.map, rivals: this.from === 'room' ? this._rivals() : settings.rivals, skill: settings.skill };
+      this.netNote = '';
       this._plaza();
       plaza.dress(playerLook(), false); plaza.face(false);
       this._panel();
       ui.show('panel');
+      if (kind === 'match') this.refreshRooms();
+      if (kind === 'records' && storage.account) online.readBoard().then((fresh) => { if (fresh && this.kind === 'records') this._refresh(); }).catch((e) => console.warn(e));
     },
-    back() { if (this.from === 'room') this.room(); else this.home(); },
+    back() { if (this.choice) { this.keep('account'); return; } if (this.from === 'room') { if (net) this.netRoom(); else this.room(); } else this.home(); },
     tab(name) { this.view = name; if (this.kind === 'shop' && this.focus) { this.focus = null; plaza.dress(playerLook(), false); } if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
 
     _panel() {
@@ -190,8 +376,10 @@ async function boot() {
       }
       if (this.kind === 'gems') hub.list('gems', { intro: 'Permata didapat dari kenaikan level, prestasi, event, dan hadiah harian. Tidak dijual dengan uang.', rows: [{ icon: 'coin', title: `Tukar ${EXCHANGE.gems} permata`, text: `Dapat ${EXCHANGE.coins} koin`, acts: [['Tukar', 'exchange', undefined, 'primary', storage.gems < EXCHANGE.gems]] }, { icon: 'shop', title: 'Barang permata', text: 'Syal bintang dan lainnya di toko', acts: [['Toko', 'open', 'shop']] }, { icon: 'quests', title: 'Cari permata', text: 'Tiap prestasi memberi 5 permata', acts: [['Misi', 'open', 'quests']] }] });
       if (this.kind === 'friends') hub.friends({ friends: storage.friends, heroPhoto, maps: MAPS, mine: (id) => storage.best(id), code: this.code, note: this.friendNote, asking: this.dropping });
-      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin });
-      if (this.kind === 'match') hub.match({ maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
+      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, packed: online.packed, email: storage.account ? online.user?.email : null } });
+      if (this.kind === 'choose' && this.choice) { const row = (d, title, icon, which) => ({ icon, title, text: `Level ${levelOf(d.xp ?? 0).level}, ${(d.coins ?? 0).toLocaleString('id-ID')} koin, ${d.stats?.races ?? 0} balapan`, acts: [['Pakai', 'keep', which, 'primary']] }); hub.list('choose', { intro: 'Akunmu sudah punya data, dan di perangkat ini ada data tamu. Pilih satu untuk dilanjutkan di akunmu.', rows: [row(this.choice.account, 'Data akun Google', 'friends', 'account'), row(this.choice.guest, 'Data tamu di perangkat ini', 'heroes', 'guest')], foot: ['Kalau memilih data tamu, data akun yang lama diganti.'] }); }
+      if (this.kind === 'match' && this.view === 'online') hub.online({ state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : storage.account ? 'in' : 'out', rooms: this.rooms ?? [], note: this.netNote, secret: this.secret, mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
+      else if (this.kind === 'match') hub.match({ tabs: this.from !== 'room', maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
     },
 
     /** Coba barang di badan pelari sebelum membeli. */
@@ -276,11 +464,12 @@ async function boot() {
     },
     again() { if (this.mode === 'custom') this.race(); else if (this.mode === 'chase') this.queue('chase', map, this.target); else this.queue(this.mode); },
     leaveRace() {
+      if (this.mode === 'online') { if (net) this.netRoom(); else this.home(); return; }
       if (this.mode === 'ranked' && !this.scored) storage.rank(8);
       if (this.mode === 'custom') this.room(); else this.home();
     },
 
-    rename(text) { storage.setSetting('name', text.trim().slice(0, 12) || 'Pelari'); this._panel(); },
+    rename(text) { storage.setSetting('name', text.trim().slice(0, 12) || 'Pelari'); this._post(); this._panel(); },
     async copyCode() {
       this.code = storage.exportCode(); this.accountNote = await this._copy(this.code, 'Kode tersalin. Simpan di tempat aman.');
       if (this.place === 'panel' && this.kind === 'account') this._panel();
@@ -294,9 +483,9 @@ async function boot() {
     },
     wipe() {
       if (!this.sure) { this.sure = true; this._panel(); return; }
-      storage.wipe(); this.sure = false; this.accountNote = 'Data pemain sudah dihapus.'; this._reloaded(); this._panel();
+      storage.wipe(); online.forget(); this.sure = false; this.accountNote = 'Data pemain sudah dihapus.'; this._reloaded(); this._panel();
     },
-    _reloaded() { for (const [name, value] of Object.entries(settings)) this.apply(name, value); ui.fill(settings); this.roster = []; this.from = 'home'; const id = settings.hero; if (heroById(id).premium) assets.loadAll([id]).then(() => { if (plaza.group.visible) plaza.dress(playerLook(), false); }); else plaza.dress(playerLook(), false); },
+    _reloaded() { if (!plaza.group.visible) { for (const [name, value] of Object.entries(settings)) this.apply(name, value); ui.fill(settings); return; } for (const [name, value] of Object.entries(settings)) this.apply(name, value); ui.fill(settings); this.roster = []; this.from = 'home'; const id = settings.hero; if (heroById(id).premium) assets.loadAll([id]).then(() => { if (plaza.group.visible) plaza.dress(playerLook(), false); }); else plaza.dress(playerLook(), false); },
 
     draft(pair) { const [key, value] = pair.split(':'); this.plan[key] = key === 'rivals' ? Number(value) : value; this._panel(); },
 
@@ -312,6 +501,7 @@ async function boot() {
     },
 
     async room() {
+      if (net) await this.quit();
       audio.unlock();
       this._leave();
       this.place = 'room'; this.from = 'room'; this.mode = 'custom'; this.target = null; this.asking = null;
@@ -324,13 +514,29 @@ async function boot() {
       const next = mapById(settings.map);
       if (next !== map) await this._map(next);
     },
-    _room() { if (this.place === 'room') hub.room({ map, best: storage.best(map.id), roster: this.roster, ready: this.readyLanes, photo: (r) => portrait(r.hero), host: settings.name, purse: storage, asking: this.asking }); },
+    _room() {
+      if (this.place !== 'room') return;
+      if (net) {
+        const me = net.players.get(net.me), waiting = [...net.players].filter(([id, p]) => id !== net.meta.host && !p.r).length, racing = net.meta.state === 'race', on = new Set(this.roster.filter((l) => l.bot || l.host || net.players.get(l.id)?.r).map((l) => l.lane));
+        hub.room({ map, best: storage.best(map.id), roster: this.roster, ready: on, photo: (r) => portrait(r.hero), host: net.players.get(net.meta.host)?.n ?? '', purse: storage, asking: this.asking, net: { code: net.code, host: net.host, ready: Boolean(me?.r), waiting, racing } });
+        return;
+      }
+      hub.room({ map, best: storage.best(map.id), roster: this.roster, ready: this.readyLanes, photo: (r) => portrait(r.hero), host: settings.name, purse: storage, asking: this.asking });
+    },
     _rivals() { return Math.max(0, this.roster.length - 1); },
     _addBot(lane = LANES.find((n) => !this.roster.some((r) => r.lane === n))) { const bot = { ...pickBot(this.roster), lane }; this.roster.push(bot); return bot; },
 
     /** Tempat kosong diisi bot; bot yang diketuk dua kali dikeluarkan. */
     seat(text) {
       const lane = Number(text), i = this.roster.findIndex((r) => r.lane === lane);
+      if (net) {
+        if (!net.host || i === 0 || net.meta.state !== 'lobby') return;
+        const look = this.roster[i];
+        if (!look) { const b = pickBot(this.roster); net.setBots([...net.bots, { lane, name: b.name, hero: b.hero, tint: Boolean(b.tint), worn: b.worn }]); audio.chime(620, 0.25, 0.18); }
+        else if (this.asking !== lane) { this.asking = lane; this._room(); return; }
+        else if (look.bot) net.setBots(net.bots.filter((b) => b.lane !== lane)); else net.kick(look.id);
+        this.asking = null; return;
+      }
       if (this.readyLanes.size || i === 0) return;
       if (i < 0) { lobby.join(this._addBot(lane)); this.asking = null; audio.chime(620, 0.25, 0.18); }
       else if (this.asking !== lane) this.asking = lane;
@@ -341,6 +547,7 @@ async function boot() {
     /** Pemain siap, bot menyusul satu per satu, lalu balapan dimulai. */
     ready() {
       if (this.busy) return;
+      if (net) { if (net.meta.state !== 'lobby') return; audio.chime(660, 0.3, 0.25); if (net.host) { if (this.roster.length > 1 && [...net.players].every(([id, p]) => id === net.me || p.r)) net.start(); } else net.setReady(!net.players.get(net.me)?.r); return; }
       this._cancel(); this.asking = null;
       if (this.readyLanes.size) { this._unready(); this._room(); return; }
       const mark = (i) => {
@@ -357,11 +564,12 @@ async function boot() {
       this._leave();
       this.place = 'race';
       const token = (this.token = {});
-      if (withStory) { ui.show('story'); await ui.story(map); if (this.token !== token) return; }
+      const live = this.mode === 'online', until = () => this.netAt - online.now;
+      if (withStory) { ui.show('story'); await Promise.race([ui.story(map), ...(live ? [new Promise((done) => setTimeout(done, Math.max(0, until() - 4700)))] : [])]); if (this.token !== token) return; }
       lobby.hide(); this._outside(); world.visible = true;
-      this.roster[0] = { ...playerLook(), lane: this.roster[0].lane };
-      characters = this.roster.map((look) => new Character(physics, assets, engine.scene, look));
-      race.setup(characters, SKILL[settings.skill] ?? SKILL.biasa);
+      this.roster[0] = { ...playerLook(), lane: this.roster[0].lane, id: this.roster[0].id };
+      characters = this.roster.map((look) => (look.remote ? new RemoteCharacter(assets, engine.scene, look) : new Character(physics, assets, engine.scene, look)));
+      race.setup(characters, SKILL[live ? net.meta.skill : settings.skill] ?? SKILL.biasa);
       characters[0].avatar.tag.visible = false;
       this.boxes = 0; this.scored = false; ui.raceKind(this.mode);
       input.reset(); input.enabled = false;
@@ -369,15 +577,18 @@ async function boot() {
       camera.snap(characters[0].position, world.start.yaw);
       if (withStory) ui.openDoors(); else ui.show('hud');
       input.lockPointer();
-      this._later(withStory ? 700 : 100, () => race.begin());
+      if (live) this._later(Math.max(0, until() - 3990), () => race.begin(Math.min(3.99, Math.max(0.02, until() / 1000))));
+      else this._later(withStory ? 700 : 100, () => race.begin());
     },
 
     pause() {
+      if (this.mode === 'online' && this.place === 'race') { if (!['racing', 'countdown'].includes(race.state)) return; this.held = true; input.enabled = false; input.reset(); input.releasePointer(); ui.show('pause'); return; }
       if (engine.paused || this.place !== 'race' || !['ready', 'racing', 'countdown'].includes(race.state)) return;
       engine.paused = true; input.enabled = false; input.reset(); input.releasePointer(); audio.steps(false);
       ui.show('pause');
     },
     resume() {
+      if (this.held) { this.held = false; if (race.state !== 'racing' && race.state !== 'countdown') return; input.enabled = race.state === 'racing'; input.lockPointer(); ui.show('hud'); return; }
       if (!engine.paused) return;
       engine.paused = false; input.enabled = race.state === 'racing'; input.lockPointer();
       ui.show('hud');
@@ -385,6 +596,7 @@ async function boot() {
 
     /** Gerakan sapaan; kadang bot di ruangan membalas. */
     emote(state) {
+      if (net) { net.emote(state); audio.play('jump', { volume: 0.3, rate: 1.2 }); return; }
       lobby.emote(0, state); audio.play('jump', { volume: 0.3, rate: 1.2 });
       if (state !== 'sit') this.roster.forEach((_, i) => { if (i && Math.random() < 0.4) this._later(400 + Math.random() * 700, () => { if (lobby.avatars[i] && !this.readyLanes.size) lobby.emote(i, state); }); });
     },
@@ -397,12 +609,13 @@ async function boot() {
     /** Ganti arena dari ruang pertandingan. */
     async map(step) {
       if (this.busy || this.readyLanes.size) return;
+      if (net) { if (net.host && net.meta.state === 'lobby') net.setMap(MAPS[(MAPS.indexOf(map) + step + MAPS.length) % MAPS.length].id); return; }
       await this._map(MAPS[(MAPS.indexOf(map) + step + MAPS.length) % MAPS.length]);
     },
-    async _map(next) {
+    async _map(next, keep = true) {
       this.busy = true;
       hub.mapLoading(next);
-      try { await new Promise((done) => setTimeout(done, 40)); await openMap(next); storage.setSetting('map', next.id); } finally { this.busy = false; }
+      try { await new Promise((done) => setTimeout(done, 40)); await openMap(next); if (keep) storage.setSetting('map', next.id); } finally { this.busy = false; }
       this._room();
     },
 
@@ -411,7 +624,7 @@ async function boot() {
     _later(ms, action) { this.timers.push(setTimeout(action, ms)); },
     _cancel() { this.timers.forEach(clearTimeout); this.timers = []; },
     _leave() {
-      this._cancel(); this.token = null; this.resultAt = null;
+      this._cancel(); this.token = null; this.resultAt = null; this.held = false;
       engine.paused = false;
       input.enabled = false; input.reset(); input.releasePointer();
       audio.steps(false);
@@ -419,8 +632,10 @@ async function boot() {
       if (this.readyLanes.size) this._unready();
     },
   };
-  input.onPause = () => (engine.paused ? game.resume() : game.pause());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) game.pause(); });
+  input.onPause = () => (engine.paused || game.held ? game.resume() : game.pause());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (game.mode !== 'online') game.pause(); online.flush(); } });
+  addEventListener('pagehide', () => online.flush());
+  setInterval(() => game._netWatch(), 1000);
   for (const [name, value] of Object.entries(settings)) game.apply(name, value);
 
   const command = () => {
@@ -457,6 +672,7 @@ async function boot() {
     if (game.place !== 'race' || !characters.length) return;
     world.update(dt);
     race.update(dt, command());
+    if (game.mode === 'online') game._netTick(dt);
     physics.step();
     for (const r of race.runners) react(r);
   };
@@ -503,6 +719,7 @@ async function boot() {
       const first = resultTick < game.resultAt;
       resultTick = clock;
       ui.ranking(race, game.note);
+      if (first && !game.scored) { resultTick = 0; return; } // hadiah online dihitung sebentar lagi
       if (first) ui.show('result');
     }
   };
@@ -516,7 +733,10 @@ async function boot() {
   game.menu();
   plaza.frame(engine.camera, 10, true, false);
   engine.start();
-  window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui, assets, photos };
+  ui.google({ show: online.configured, name: '', busy: true });
+  online.start(onUser);
+  if (online.packed || !online.configured) document.querySelector('.custom small').textContent = 'Room lawan bot';
+  window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui, assets, photos, online, get net() { return net; } };
 }
 
 boot().catch((error) => {

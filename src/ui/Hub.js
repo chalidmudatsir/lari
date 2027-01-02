@@ -1,10 +1,13 @@
 import { $, element, formatTime } from './dom.js';
+import { GOOGLE } from './google.js';
 import { icon, logo } from './icons.js';
 import { ATTRIBUTES, COSTUMES, MASTERY, MAX_LEVEL, PASSIVES, PASSIVE_LEVEL, UPGRADE_CAP, UPGRADE_COST, UPGRADE_EVERY, masteryOf, rankOf, upgradePoints } from '../character/growth.js';
 
-const TITLES = { shop: 'Toko', bag: 'Tas', heroes: 'Karakter', quests: 'Misi', records: 'Peringkat', account: 'Akun', match: 'Room Sendiri', friends: 'Teman', gems: 'Permata', event: 'Event', calendar: 'Hadiah Harian', mail: 'Pesan', news: 'Pemberitahuan' };
+const TITLES = { shop: 'Toko', bag: 'Tas', heroes: 'Karakter', quests: 'Misi', records: 'Peringkat', account: 'Akun', match: 'Main Bareng', choose: 'Pilih Data', friends: 'Teman', gems: 'Permata', event: 'Event', calendar: 'Hadiah Harian', mail: 'Pesan', news: 'Pemberitahuan' };
 const SHOP_TABS = [['char', 'Karakter'], ['head', 'Kepala'], ['back', 'Punggung'], ['trail', 'Jejak']];
 const SLOTS = { head: 'Kepala', back: 'Punggung', trail: 'Jejak lari' };
+const googleButton = () => { const t = document.createElement('template'); t.innerHTML = GOOGLE; const b = button([t.content.firstChild, 'Masuk dengan Google'], 'signIn', undefined, 'google'); return b; };
+const ROOM_TABS = [['online', 'Online'], ['bot', 'Lawan bot']];
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const symbol = (name) => { const t = document.createElement('template'); t.innerHTML = icon(name); return t.content.firstChild; };
 const price = (i) => (i.gems ? `${i.gems} permata` : `${i.price} koin`);
@@ -36,7 +39,7 @@ export class Hub {
     $('questCount').textContent = `${quests.filter((q) => q.done).length} dari ${quests.length} selesai`;
     $('questList').replaceChildren(...quests.map((q) => element('span', {}, symbol({ boxes: 'star', races: 'shoe', clean: 'shoe' }[q.metric] ?? 'crown'), element('span', { className: 'text' }, element('span', { text: q.text }), element('span', { className: 'meter' }, ...meter(q.have, q.goal).childNodes)), q.done ? Object.assign(symbol('tick'), {}) : element('small', { text: `${q.have}/${q.goal}` }))));
     const me = board.find((x) => x.me), top = board.slice(0, 3).filter((x) => !x.me);
-    $('boardList').replaceChildren(...[...board.slice(0, 3), ...(me.place > 3 ? [me] : [])].map((x) => element('span', { className: `${x.me ? 'mine' : ''} ${x.place === 3 && top.length === 3 ? 'third' : ''}` }, element('span', { className: `place p${x.place}`, text: x.place }), image(heroPhoto(x.hero)), element('b', { text: x.name }), element('small', { text: x.me ? 'kamu' : 'BOT' }), element('b', { text: x.points.toLocaleString('id-ID') }))));
+    $('boardList').replaceChildren(...[...board.slice(0, 3), ...(me.place > 3 ? [me] : [])].map((x) => element('span', { className: `${x.me ? 'mine' : ''} ${x.place === 3 && top.length === 3 ? 'third' : ''}` }, element('span', { className: `place p${x.place}`, text: x.place }), image(heroPhoto(x.hero)), element('b', { text: x.name }), element('small', { text: x.me ? 'kamu' : x.bot ? 'BOT' : '' }), element('b', { text: x.points.toLocaleString('id-ID') }))));
   }
 
   /** Satu lembar banner event. */
@@ -173,8 +176,8 @@ export class Hub {
       return;
     }
     this.open('records', { tabs, tab,
-      body: [element('p', { text: `Musim ${season}. ${ranked.next ? `${ranked.next - ranked.points} poin lagi ke ${ranked.nextName}.` : 'Kamu di tingkat tertinggi.'}` }), element('ul', { className: 'rows' }, ...board.map((x) => element('li', { className: x.me ? 'mine' : '' }, element('b', { text: x.place }), image(heroPhoto(x.hero)), element('div', {}, element('span', { text: x.name }), element('small', { text: x.me ? `Kamu, ${ranked.tier}` : 'Bot' })), element('b', { text: x.points.toLocaleString('id-ID') }))))],
-      foot: [element('p', { text: 'Lawan di papan ini adalah bot.' }), button('Balapan', 'queue', 'ranked', 'primary')],
+      body: [element('p', { text: `Musim ${season}. ${ranked.next ? `${ranked.next - ranked.points} poin lagi ke ${ranked.nextName}.` : 'Kamu di tingkat tertinggi.'}` }), element('ul', { className: 'rows' }, ...board.map((x) => element('li', { className: x.me ? 'mine' : '' }, element('b', { text: x.place }), image(heroPhoto(x.hero)), element('div', {}, element('span', { text: x.name }), element('small', { text: x.me ? `Kamu, ${ranked.tier}` : x.bot ? 'Bot' : 'Pemain' })), element('b', { text: x.points.toLocaleString('id-ID') }))))],
+      foot: [element('p', { text: 'Yang bertanda Bot bukan pemain sungguhan.' }), button('Balapan', 'queue', 'ranked', 'primary')],
     });
   }
 
@@ -197,7 +200,7 @@ export class Hub {
     const area = element('textarea');
     Object.assign(area, { id: 'friendCode', value: code, rows: 2, placeholder: 'Tempel kode kartu temanmu di sini', spellcheck: false }); area.setAttribute('aria-label', 'Kode kartu teman'); area.addEventListener('keydown', (e) => e.stopPropagation());
     this.open('friends', { body: [
-      element('p', { text: 'Main bareng secara langsung belum ada. Untuk sekarang, tukar kode kartu lalu adu waktu terbaik di tiap arena.' }),
+      element('p', { text: 'Ajak teman balapan langsung lewat Main Bareng, atau tukar kode kartu lalu adu waktu terbaik di tiap arena.' }), button('Main Bareng', 'open', 'match', 'primary'),
       area, element('div', { className: 'row' }, button('Salin kartuku', 'copyCard'), button('Tambah teman', 'addFriend')), element('p', { className: 'note', text: note }),
       ...friends.flatMap((f) => [element('ul', { className: 'rows' }, element('li', {}, image(heroPhoto(f.hero)), element('div', {}, element('span', { text: f.name }), element('small', { text: `Level ${f.level}, ${f.points} poin` })), button(asking === f.name ? 'Yakin?' : 'Hapus', 'dropFriend', f.name)),
         ...maps.filter((m) => f.best[m.id]).map((m) => { const me = mine(m.id), ahead = me !== null && me < f.best[m.id]; return element('li', {}, element('div', {}, element('span', { text: `${m.name}: ${formatTime(f.best[m.id])}` }), element('small', { text: me === null ? 'Kamu belum punya waktu' : `${ahead ? 'Kamu unggul' : 'Kamu tertinggal'}, ${formatTime(me)}` })), button('Kejar', 'chase', `${m.id}|${f.best[m.id]}|${f.name}`, 'primary')); }))]),
@@ -205,7 +208,7 @@ export class Hub {
   }
   get friendCode() { return $('friendCode').value; }
 
-  account({ name, level, stats, since, note = '', code = '', sure, admin }) {
+  account({ name, level, stats, since, note = '', code = '', sure, admin, login }) {
     const field = element('input'), area = element('textarea');
     Object.assign(field, { id: 'accountName', value: name, maxLength: 12, autocomplete: 'off' });
     Object.assign(area, { id: 'saveCode', value: code, rows: 2, placeholder: 'Tempel kode simpanan di sini', spellcheck: false });
@@ -215,16 +218,18 @@ export class Hub {
     const rate = stats.races ? `${Math.round((stats.wins / stats.races) * 100)}%` : '–', minutes = Math.round(stats.seconds / 60);
     const figures = [['Balapan', stats.races], ['Menang', stats.wins], ['Persentase menang', rate], ['Tiga besar', stats.podium], ['Tanpa jatuh', stats.clean], ['Jatuh', stats.falls], ['Kotak bintang', stats.boxes], ['Lari sendiri', stats.solo], ['Waktu di lintasan', `${minutes} mnt`]];
     const label = element('label', { className: 'field', text: 'Nama pelari' }); label.append(field);
+    const mine = Boolean(login.email);
     this.open('account', { body: [
+      ...(mine ? [element('ul', { className: 'rows' }, element('li', {}, symbol('friends'), element('div', {}, element('span', { text: login.email }), element('small', { text: admin ? 'Admin. Semua karakter premium terbuka.' : 'Kemajuan tersimpan di akun Google ini' })), button('Keluar', 'signOut')))] : login.shown ? [element('p', { text: 'Masuk supaya kemajuanmu aman di akun dan bisa main online.' }), googleButton()] : []),
       label,
       element('div', { className: 'level' }, element('b', { text: `Level ${level.level}` }), meter(level.xp, level.need), element('small', { text: `${level.xp}/${level.need} XP` })),
       element('dl', { className: 'figures' }, ...figures.map(([k, v]) => element('div', {}, element('dd', { text: v }), element('dt', { text: k })))),
       element('h3', { text: 'Simpanan' }),
-      element('p', { text: `Tersimpan di peramban ini sejak ${new Date(`${since}T12:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}. Untuk pindah perangkat, salin kodenya lalu pulihkan di sana.` }),
+      element('p', { text: `${mine ? 'Bermain' : 'Tersimpan di peramban ini'} sejak ${new Date(`${since}T12:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}. Untuk pindah perangkat, salin kodenya lalu pulihkan di sana.` }),
       area, element('div', { className: 'row' }, button('Salin kode', 'copyCode'), button('Pulihkan', 'restore')),
       element('p', { className: 'note', text: note }),
-      element('h3', { text: 'Admin' }),
-      ...(admin ? [element('p', { text: 'Akses admin aktif. Semua karakter premium ada di koleksimu.' })] : [this.#adminField(), button('Buka akses admin', 'enterAdmin')]),
+      ...(mine || login.shown ? [] : [element('h3', { text: 'Admin' })]),
+      ...(mine || login.shown ? [] : admin ? [element('p', { text: 'Akses admin aktif. Semua karakter premium ada di koleksimu.' })] : [this.#adminField(), button('Buka akses admin', 'enterAdmin')]),
       button(sure ? 'Ketuk lagi untuk menghapus semuanya' : 'Hapus data pemain', 'wipe', undefined, 'danger'),
     ] });
   }
@@ -232,8 +237,27 @@ export class Hub {
   get adminCode() { return $('adminCode').value; }
   get code() { return $('saveCode').value; }
 
-  match({ maps, photo, best, draft, editing }) {
-    this.open('match', {
+  /** Main bareng: login, buat room, masuk dengan kode, atau pilih room terbuka. */
+  online({ state, rooms, note, secret, mapName, mapPhoto }) {
+    const field = element('input'); Object.assign(field, { id: 'roomInput', maxLength: 4, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: 'KODE', value: $('roomInput')?.value ?? '' });
+    field.setAttribute('aria-label', 'Kode room'); field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('joinButton').click(); });
+    const say = { packed: 'Main online tersedia di situs RUNIVERSE. Di dalam aplikasi Claude, gim tidak boleh terhubung ke server.', off: 'Login Google dan main online belum diaktifkan di situs ini.', failed: 'Layanan login belum bisa dimuat. Periksa internet atau pemblokir iklan, lalu muat ulang.', out: 'Masuk dulu supaya temanmu tahu siapa yang balapan. Kemajuanmu juga ikut tersimpan di akun.' }[state];
+    const warn = element('p', { className: 'note', text: note ?? '' });
+    if (say) { this.open('match', { tabs: ROOM_TABS, tab: 'online', body: [element('p', { text: say }), ...(state === 'out' ? [googleButton()] : []), warn] }); return; }
+    const join = button('Gabung', 'joinRoom', undefined, 'primary'); join.id = 'joinButton';
+    this.open('match', { tabs: ROOM_TABS, tab: 'online', body: [
+      warn, element('h3', { text: 'Punya kode dari teman?' }), element('div', { className: 'row code' }, field, join),
+      element('h3', { text: 'Buat room baru' }), choice('privacy', [['open', 'Siapa saja boleh masuk'], ['secret', 'Hanya lewat kode']], secret ? 'secret' : 'open'),
+      button('Buat room', 'hostRoom', undefined, 'primary'),
+      element('div', { className: 'between' }, element('h3', { text: 'Room terbuka' }), button('Muat ulang', 'refreshRooms')),
+      ...(rooms.length ? [element('ul', { className: 'rows maps' }, ...rooms.map((x) => element('li', {}, image(mapPhoto(x.map)), element('div', {}, element('span', { text: `Room ${x.name}` }), element('small', { text: `${mapName(x.map)}, ${x.count}/8 pemain` })), button('Masuk', 'joinRoom', x.code, 'primary'))))] : [element('p', { text: 'Belum ada room terbuka. Buat satu dan ajak temanmu.' })]),
+    ] });
+  }
+  get roomInput() { return $('roomInput').value; }
+  shared() { const b = $('roomCode'), text = b.textContent; b.textContent = 'Tautan tersalin'; setTimeout(() => { b.textContent = text; }, 1600); }
+
+  match({ maps, photo, best, draft, editing, tabs }) {
+    this.open('match', { ...(tabs ? { tabs: ROOM_TABS, tab: 'bot' } : {}),
       body: [element('h3', { text: 'Arena' }), element('div', { className: 'goods arenas' }, ...maps.map((m) => {
         const b = button([image(photo(m)), element('span', { text: m.name }), element('small', { text: best(m.id) === null ? stars(m.stars) : `${stars(m.stars)} ${formatTime(best(m.id))}` })], 'draft', `map:${m.id}`);
         b.setAttribute('aria-pressed', m.id === draft.map);
@@ -246,21 +270,32 @@ export class Hub {
   }
 
   /** Ruang pertandingan: delapan tempat sesuai jalur di lantai. */
-  room({ map, best, roster, ready, photo, host, purse, asking }) {
+  room({ map, best, roster, ready, photo, host, purse, asking, net }) {
     this.purse(purse);
     $('roomHost').textContent = `Room ${host}`;
     $('mapName').textContent = map.name;
     $('mapInfo').textContent = `${stars(map.stars)}  ${best === null ? 'Belum ada rekor' : formatTime(best)}`;
-    const locked = ready.size > 0;
+    const locked = net ? net.racing || net.ready : ready.size > 0;
+    $('roomCode').hidden = !net; if (net) $('roomCode').textContent = `Kode ${net.code} · Ajak`;
     $('seats').replaceChildren(...Array.from({ length: 8 }, (_, lane) => {
       const r = roster.find((x) => x.lane === lane);
+      if (!r && net && !net.host) { const b = button([element('b', { text: '–' }), element('span', { text: 'Kosong' })], 'seat', lane, 'free'); b.disabled = true; return b; }
       if (!r) { const b = button([element('b', { text: '+' }), element('span', { text: 'Bot' })], 'seat', lane, 'free'); b.disabled = locked; b.setAttribute('aria-label', `Tambah bot di jalur ${lane + 1}`); return b; }
       const on = ready.has(lane), leaving = asking === lane;
-      const b = button([image(photo(r)), element('span', { text: r.name }), element('small', { text: leaving ? 'Keluarkan?' : on ? 'Siap' : r.bot ? 'Bot' : 'Kamu' })], 'seat', lane, `${on ? 'on' : ''} ${r.bot ? '' : 'me'} ${leaving ? 'leaving' : ''}`);
-      b.disabled = locked || !r.bot;
+      const b = button([image(photo(r)), element('span', { text: r.name }), element('small', { text: leaving ? 'Keluarkan?' : net ? (r.admin ? 'Admin' : r.host ? 'Tuan room' : r.bot ? 'Bot' : on ? 'Siap' : 'Belum siap') : on ? 'Siap' : r.bot ? 'Bot' : 'Kamu' })], 'seat', lane, `${on && !(net && r.host) ? 'on' : ''} ${net ? (r.remote || r.bot ? '' : 'me') : r.bot ? '' : 'me'} ${leaving ? 'leaving' : ''}`);
+      b.disabled = net ? !net.host || net.racing || r.host : locked || !r.bot;
       b.setAttribute('aria-label', r.bot ? `${r.name}, bot. Ketuk untuk mengeluarkan` : `${r.name}, kamu`);
       return b;
     }));
+    if (net) {
+      const text = net.racing ? 'Balapan berjalan' : net.host ? (roster.length < 2 ? 'Ajak teman' : net.waiting ? `Menunggu ${net.waiting}` : 'Mulai!') : net.ready ? 'Batal' : 'Siap!';
+      $('ready').replaceChildren(element('span', { text })); $('ready').disabled = net.racing || (net.host && (roster.length < 2 || net.waiting > 0)); $('ready').classList.toggle('on', net.ready);
+      for (const b of $('room').querySelectorAll('[data-lock]')) b.disabled = (net.racing || net.ready) && b.dataset.do !== 'home';
+      for (const b of $('room').querySelectorAll('[data-do=map]')) b.hidden = !net.host;
+      $('room').querySelector('[data-arg=match]').hidden = true;
+      return;
+    }
+    $('ready').disabled = false; for (const b of $('room').querySelectorAll('[data-do=map], [data-arg=match]')) b.hidden = false;
     $('ready').replaceChildren(element('span', { text: locked ? 'Batal' : roster.length > 1 ? 'Siap!' : 'Mulai!' }), ...(locked ? [element('small', { text: `${ready.size}/${roster.length} siap` })] : []));
     $('ready').classList.toggle('on', locked);
     for (const b of $('room').querySelectorAll('[data-lock]')) b.disabled = locked;

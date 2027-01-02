@@ -1,6 +1,6 @@
 # RUNIVERSE
 
-Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.8: lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tujuh karakter gratis dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
+Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 0.9: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tujuh karakter gratis dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
 
 ## Menjalankan
 
@@ -29,10 +29,25 @@ npm run dev
 - **GitHub Pages:** push ke branch `main`, lalu di Settings > Pages pilih sumber "GitHub Actions". Alurnya ada di `.github/workflows/deploy.yml`.
 - **Cloudflare Pages:** perintah build `npm run build`, folder keluaran `dist`.
 
+## Login Google dan main online
+
+Keduanya memakai Firebase (Authentication dan Realtime Database) dan tidak aktif selama `src/backend/firebase-config.js` kosong; gim tetap bisa dimainkan sebagai tamu.
+
+1. Di https://console.firebase.google.com buat proyek **baru**, terpisah dari gim lain. Aturan database berlaku untuk satu proyek penuh, jadi menempelkan aturan ini di proyek lain akan menimpa aturan gim itu.
+2. Authentication > Sign-in method: aktifkan **Google**.
+3. Authentication > Settings > Authorized domains: tambahkan alamat situs, misalnya `chalidmudatsir.github.io`.
+4. Realtime Database: buat database (Singapore paling dekat), lalu tempel isi `database.rules.json` di tab Rules dan tekan Publish.
+5. Project settings > Your apps: daftarkan aplikasi Web, lalu salin `apiKey`, `authDomain`, `databaseURL`, `projectId`, dan `appId` ke `src/backend/firebase-config.js`. Nilai ini bukan rahasia.
+
+Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: `ADMIN_EMAILS` di `firebase-config.js` dan di `database.rules.json`.
+
+Tiap HP menghitung pelarinya sendiri dan mengirim posisinya 10 kali per detik; tuan room menjalankan bot dan waktu mulai. Kalau tuan room keluar, pemain lain menggantikannya. Aturan database menjaga tanda admin, data milik orang lain, kendali room, dan lonjakan poin peringkat. Koin, level, dan waktu finis dihitung di perangkat pemain, jadi belum kebal terhadap pemain yang sengaja mengutak-atik gim.
+
 ## Struktur
 
 | Folder | Isi |
 |---|---|
+| `src/net` | Login, room online, dan pelari dari HP lain |
 | `src/engine` | Renderer, putaran 60 Hz, grafis adaptif, input, object pool |
 | `src/character` | Gerak pelari dan angka penyetelan (`TUNING`) |
 | `src/animation` | Mesin keadaan animasi GLB |

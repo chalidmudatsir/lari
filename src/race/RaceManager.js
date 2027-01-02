@@ -4,6 +4,7 @@ import { BotDriver } from '../ai/BotDriver.js';
 
 const local = new THREE.Vector3();
 const CLOSING_TIME = 30;
+const remoteTick = (r, time) => { if (r.remote) r.character.clock = time; return r.remote; };
 
 /** Aturan balapan untuk semua pelari: start, peringkat, checkpoint, jatuh, kotak, dan finis. */
 export class RaceManager {
@@ -16,9 +17,9 @@ export class RaceManager {
     const { course, start } = this.world;
     const [low, high] = skillRange;
     this.runners = characters.map((character, i) => {
-      const bot = i > 0;
+      const remote = Boolean(character.remote), bot = i > 0 && !remote;
       const skill = bot ? low + ((i - 1) / Math.max(1, characters.length - 2)) * (high - low) : 1;
-      const r = { character, name: character.look.name, color: character.look.color, bot, skill, tracker: new Tracker(course), checkpoint: -1, falls: 0, splits: [], time: null, retired: false };
+      const r = { character, name: character.look.name, color: character.look.color, id: character.look.id, mine: i === 0, remote, bot, skill, tracker: new Tracker(course), checkpoint: -1, falls: 0, splits: [], time: null, retired: false };
       if (bot) { r.driver = new BotDriver(character, course, skill); r.pace = 0.86 + skill * 0.13; }
       const lane = character.look.lane ?? i; // sama dengan tempatnya di ruang pertandingan
       r.slot = new THREE.Vector3((lane - 3.5) * 2, 0, start.p.z);
@@ -34,7 +35,7 @@ export class RaceManager {
     this.state = 'ready';
   }
 
-  begin() { this.state = 'countdown'; this.count = 3.99; this.shown = 4; }
+  begin(count = 3.99) { this.state = 'countdown'; this.count = count; this.shown = 4; }
   stop() { this.state = 'idle'; }
 
   update(dt, playerCommand) {
@@ -44,6 +45,7 @@ export class RaceManager {
       let command = still;
       if (live && r.time === null && !r.retired) command = r.bot || r.driver ? r.driver.update(dt, this.world.time) : playerCommand;
       else if (live && r.time !== null && this.time - r.time < r.coast) command = { ...still, x: Math.sin(this.world.course.finish.yaw), z: Math.cos(this.world.course.finish.yaw) };
+      if (remoteTick(r, this.time)) { r.character.update(dt); continue; }
       if (r.bot) r.character.power = r.pace * (1 + THREE.MathUtils.clamp((this.player.tracker.progress - r.tracker.progress) * 0.9, -0.07, 0.07));
       r.character.update(dt, command);
     }
@@ -59,13 +61,27 @@ export class RaceManager {
     }
     if (!live) return;
     this.time += dt;
-    for (const r of this.runners) if (r.time === null && !r.retired) this.#referee(r, dt);
+    for (const r of this.runners) if (r.time === null && !r.retired) { if (r.remote) r.tracker.update(r.character.position); else this.#referee(r, dt); }
     this.#rank();
     if (this.closing !== null && this.runners.some((r) => r.time === null && !r.retired)) {
       this.closing = Math.max(0, this.closing - dt);
       if (this.closing === 0) for (const r of this.runners) if (r.time === null) { r.retired = true; if (r === this.player) { this.state = 'finished'; this.events.finish(r, this.order); } }
     }
   }
+
+  /** Kabar finis dari HP lain. */
+  finishRemote(id, seconds) {
+    const r = this.runners.find((x) => x.id === id && x.remote);
+    if (!r || r.time !== null || !['racing', 'finished'].includes(this.state)) return;
+    r.time = seconds; r.retired = false; r.gone = false; r.character.root.visible = true; r.tracker.progress = 1; r.coast = 0; r.character.celebrating = true;
+    this.placed.push(r); this.placed.sort((a, b) => a.time - b.time);
+    if (this.closing === null) { this.closing = CLOSING_TIME; this.events.closing(r.name, CLOSING_TIME); }
+    this.#rank();
+  }
+  /** Pelari lain keluar dari room di tengah balapan. */
+  dropRemote(id) { const r = this.runners.find((x) => x.id === id && x.remote); if (r && r.time === null) { r.retired = true; r.character.root.visible = false; r.gone = true; } }
+  /** Sambungannya pulih sebelum balapan selesai. */
+  returnRemote(id) { const r = this.runners.find((x) => x.id === id && x.remote); if (r?.gone && r.time === null && this.state === 'racing') { r.retired = false; r.character.root.visible = true; r.gone = false; } }
 
   #referee(r, dt) {
     const c = r.character, course = this.world.course, mine = r === this.player;
@@ -88,8 +104,9 @@ export class RaceManager {
     }
     if (r.checkpoint === course.checkpoints.length - 1 && this.#inside(course.finish, c)) {
       r.time = this.time; r.coast = 0.72 - this.placed.length * 0.06; r.tracker.progress = 1;
-      this.placed.push(r);
+      this.placed.push(r); this.placed.sort((a, b) => a.time - b.time);
       c.celebrating = true;
+      this.events.done?.(r);
       if (this.closing === null) { this.closing = CLOSING_TIME; if (!mine) this.events.closing(r.name, CLOSING_TIME); }
       if (mine) { this.state = 'finished'; this.#rank(); this.events.finish(r, this.order); }
     }

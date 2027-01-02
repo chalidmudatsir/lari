@@ -48,6 +48,12 @@ svg { display: block; }
 .passive { display: flex; gap: 12px; align-items: center; background: #16477f; border-radius: 16px; padding: 9px 12px; } .passive .ico { width: 38px; height: 38px; flex: none; } .passive div { display: grid; line-height: 1.25; } .passive small { color: #cfe8ff; font-size: 14px; }
 .pay { display: flex; align-items: center; gap: 8px; } .pay .ico { width: 28px; height: 28px; } .pay:disabled { filter: saturate(.25) brightness(.85); } .goods .dye { width: 46px; height: 46px; border-radius: 50%; margin: 5px; border: 3px solid #fff; background: conic-gradient(#4f8dff 33%, #fff 0 66%, #e2312f 0); } .goods .d1 { background: conic-gradient(#4fd08a 33%, #fff 0 66%, #ff9ad0 0); } .goods .d2 { background: conic-gradient(#3d3a86 33%, #b9b6d8 0 66%, #7b3fa8 0); } .goods .d3 { background: conic-gradient(#ffd34a 33%, #fff3c4 0 66%, #c98a1c 0); } .goods button:disabled { opacity: .55; }
 
+/* Login Google dan main online */
+.google { display: flex; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #1f1f1f; font-weight: 700; } .google[hidden] { display: none; } .google .g { width: 22px; height: 22px; flex: none; } .google:disabled { opacity: .6; }
+#hello { text-align: center; } .sheet .code { align-items: stretch; } .sheet .code input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .3em; font-size: 22px; text-align: center; } .sheet .code button { margin: 0 0 5px; min-height: 48px; }
+.between { display: flex; align-items: center; justify-content: space-between; } .between button { min-height: 40px; font-size: 14px; padding: 4px 14px; }
+#roomCode { display: block; min-height: 30px; padding: 2px 14px; margin: 0 auto 2px; font-size: 15px; background: var(--gold); color: #5a1f0c; border-radius: 99px; } #roomCode[hidden] { display: none; } #roomCode:not([hidden]) + #roomHost { display: none; } #ready:disabled { filter: saturate(.3) brightness(.85); }
+
 /* Layar tegak: pelari di tengah, kartu bisa digeser, menu jadi baris ikon */
 @media (max-aspect-ratio: 1/1) {
   #home { --u: min(100vw / 760, 100vh / 1500); grid-template: auto 1fr auto auto auto / 1fr; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
@@ -116,4 +122,6 @@ svg { display: block; }
   .strip { gap: 5px; } .strip button { flex-basis: 58px; font-size: 12px; padding: 1px 2px 3px; border-radius: 11px; } .strip img { width: 34px; height: 32px; object-fit: cover; object-position: top; } .strip small { display: none; } .strip .mark { width: 15px; height: 15px; } .sheet #panelBody { gap: 6px; } .sheet[data-kind=heroes] #panelTabs button, .sheet[data-kind=shop] #panelTabs button { min-height: 34px; } #panelBody .who h3 { font-size: 17px; } .stats { padding: 6px 10px; gap: 3px; } .stats li { font-size: 13.5px; } .passive { padding: 5px 10px; } .passive .ico { width: 30px; height: 30px; } .passive small { font-size: 13px; }
   .exit { min-height: 40px; } .sign { padding: 2px 5px; } .sign .round { min-height: 40px; width: 40px; } .sign h2 { font-size: 16px; } #roomHost { display: none; }
   .dock { padding: 5px; gap: 4px; } #seats button { min-height: 58px; font-size: 13px; padding: 1px; } #seats img { width: 27px; height: 27px; } #seats small { font-size: 12px; } .dock .chips { padding: 2px; } .dock .chips button { min-height: 36px; }
+  #panelBody .note + h3 { display: none; } #panelBody .code input, #panelBody .code .primary, #panelBody .chips button { min-height: 38px; height: auto; padding-block: 2px; } #panelBody .primary { min-height: 42px; }
+  #roomCode { min-height: 26px; font-size: 13px; }
 }
