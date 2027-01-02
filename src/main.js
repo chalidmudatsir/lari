@@ -217,17 +217,18 @@ async function boot() {
     /** Data mana yang dipakai setelah login: 'account' atau 'guest'. */
     keep(which) { const { choice } = this, invited = invite; this.choice = null; choice?.enter(which === 'guest'); if (!invited) this.home(); },
     _refresh() {
+      if (this.busy) return; // sedang masuk room atau memuat arena: jangan ganti layar
       if (invite && storage.account && (this.place === 'home' || this.place === 'panel')) { this.open('match'); this.joinRoom(invite); return; }
       if (this.place === 'home') this.home(); else if (this.place === 'panel') this._panel();
     },
     _postMe() { if (storage.account) online.postMe({ name: settings.name, hero: heroById(settings.hero).id, level: storage.level.level, points: storage.ranked.points, coins: storage.coins, gems: storage.gems }); },
     /** Pengumuman atau pengaturan dari admin berubah. */
-    _config() { if (this.place === 'home' || (this.place === 'panel' && this.kind !== 'admin')) this._refresh(); if (net && online.barred) this._evict(); },
+    _config() { if (this.place === 'home' || (this.place === 'panel' && this.kind !== 'admin')) this._refresh(); if (net && !this.busy && online.barred) this._evict(); },
     /** Hadiah atau blokir dari admin. */
     _gift(gift) {
       const text = storage.receive(gift);
       if (text) { this.gifts = [text, ...(this.gifts ?? [])].slice(0, 4); this.giftText = text; this.slideAt = 0; if (this.place === 'home' || this.place === 'panel') { this._cheer(); this._refresh(); } }
-      if (net && online.barred) this._evict();
+      if (net && !this.busy && online.barred) this._evict();
     },
     async _evict() { await this.quit(); this.home(); this.open('match'); this.netNote = online.barred; this._panel(); },
 
@@ -306,7 +307,7 @@ async function boot() {
         finished: (id, ms) => { this.finishes.set(id, online.now); if (this.mode === 'online' && id !== room.me) race.finishRemote(id, ms / 1000); },
         kicked: () => { net = null; this.home(); this.open('match'); this.netNote = 'Kamu keluar dari room. Sambungan terputus atau tuan room mengeluarkanmu.'; this._panel(); },
       });
-      try { net = room; this.finishes = new Map(); this.line = ''; await run(room); this.netNote = ''; this.busy = false; await this.netRoom(); }
+      try { net = room; this.finishes = new Map(); this.line = ''; await run(room); this.netNote = ''; this.busy = false; if (net !== room) { room.leave(); return; } if (online.barred) { await this._evict(); return; } await this.netRoom(); }
       catch (error) {
         console.warn(error); net = null; this.busy = false; room.leave();
         this.netNote = { 'tidak ada': 'Room itu tidak ada atau sudah bubar.', penuh: 'Room sudah penuh.' }[error.message] ?? 'Belum tersambung. Periksa internet, lalu coba lagi.';
