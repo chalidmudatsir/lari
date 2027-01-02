@@ -23,6 +23,12 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+      # Tanpa ini gim tidak bisa dipasang sebagai aplikasi
+      - name: Periksa berkas PWA
+        run: |
+          grep -o '<link rel="manifest"[^>]*>' dist/index.html
+          grep -q 'rel="manifest" href="./manifest.webmanifest"' dist/index.html
+          test -s dist/sw.js && test -s dist/manifest.webmanifest && test -s dist/assets.json && test -s dist/icons/icon-512.png
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
