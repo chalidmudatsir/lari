@@ -41,6 +41,10 @@ Keduanya memakai Firebase (Authentication dan Realtime Database) dan tidak aktif
 
 Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: `ADMIN_EMAILS` di `firebase-config.js` dan di `database.rules.json`.
 
+### Panel admin
+
+Tombol perisai di lobi hanya muncul untuk admin. Isinya: alat uji akun sendiri, daftar pemain (beri atau kurangi koin dan permata, beri karakter premium, blokir, hapus dari peringkat), pengumuman, koin dobel, tutup main online, dan bubarkan room. Semua perintah ke pemain lain diperiksa oleh `database.rules.json`, jadi kalau berkas itu berubah, tempel ulang isinya di Firebase. Selama Firebase belum dipasang, panel bisa dibuka dengan kode admin di Akun dan hanya tab Akunku yang aktif.
+
 Tiap HP menghitung pelarinya sendiri dan mengirim posisinya 10 kali per detik; tuan room menjalankan bot dan waktu mulai. Kalau tuan room keluar, pemain lain menggantikannya. Aturan database menjaga tanda admin, data milik orang lain, kendali room, dan lonjakan poin peringkat. Koin, level, dan waktu finis dihitung di perangkat pemain, jadi belum kebal terhadap pemain yang sengaja mengutak-atik gim.
 
 ## Struktur

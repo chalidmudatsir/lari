@@ -9,6 +9,7 @@ const ICONS = {
   calendar: '<rect fill="#fff" x="6" y="9" width="36" height="33" rx="5"/><path fill="#ffcf3f" d="M11 9h26a5 5 0 0 1 5 5v5H6v-5a5 5 0 0 1 5-5z"/><path d="M15 5v8M33 5v8" stroke-width="4"/><path stroke="none" fill="#2f7fd0" d="M12 23h6v5h-6zm9 0h6v5h-6zm9 0h6v5h-6zM12 31h6v5h-6zm9 0h6v5h-6z"/>',
   shoe: '<path fill="#5fd0ff" d="M5 16l9-5c3 6 7 8 11 9l12 5c6 2 7 6 6 10H8c-3-5-4-12-3-19z"/><path fill="#fff" d="M7 34h37c0 5-2 6-5 6H12c-3 0-4-2-5-6z"/><path d="M20 23l4-5M26 26l4-5" stroke="#fff"/>',
   star: star(24, 25, 19),
+  shield: '<path fill="#ff6b6b" d="M24 5l16 5v12c0 11-7 18-16 22C15 40 8 33 8 22V10z"/>' + star(24, 23, 11),
   bell: '<path fill="#fff" d="M24 6c8 0 12 6 12 13 0 9 3 11 5 15H7c2-4 5-6 5-15 0-7 4-13 12-13z"/><path fill="#ffcf3f" d="M18 37h12a6 6 0 0 1-12 0z"/>',
   mail: '<rect fill="#fff" x="4" y="10" width="40" height="29" rx="5"/><path fill="none" d="M6 13l18 15 18-15"/>',
   heroes: '<path fill="#dff1ff" d="M24 4c10 0 16 7 15 16-1 7-5 9-7 12 7 1 10 5 10 11H6c0-6 3-10 10-11-2-3-6-5-7-12C8 11 14 4 24 4z"/><path fill="none" d="M13 20c5 0 9-3 10-7 3 5 7 7 12 7"/>',

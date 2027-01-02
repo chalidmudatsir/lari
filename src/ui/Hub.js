@@ -3,10 +3,11 @@ import { GOOGLE } from './google.js';
 import { icon, logo } from './icons.js';
 import { ATTRIBUTES, COSTUMES, MASTERY, MAX_LEVEL, PASSIVES, PASSIVE_LEVEL, UPGRADE_CAP, UPGRADE_COST, UPGRADE_EVERY, masteryOf, rankOf, upgradePoints } from '../character/growth.js';
 
-const TITLES = { shop: 'Toko', bag: 'Tas', heroes: 'Karakter', quests: 'Misi', records: 'Peringkat', account: 'Akun', match: 'Main Bareng', choose: 'Pilih Data', friends: 'Teman', gems: 'Permata', event: 'Event', calendar: 'Hadiah Harian', mail: 'Pesan', news: 'Pemberitahuan' };
+const TITLES = { shop: 'Toko', bag: 'Tas', heroes: 'Karakter', quests: 'Misi', records: 'Peringkat', account: 'Akun', match: 'Main Bareng', choose: 'Pilih Data', friends: 'Teman', gems: 'Permata', event: 'Event', calendar: 'Hadiah Harian', mail: 'Pesan', news: 'Pemberitahuan', admin: 'Panel Admin' };
 const SHOP_TABS = [['char', 'Karakter'], ['head', 'Kepala'], ['back', 'Punggung'], ['trail', 'Jejak']];
 const SLOTS = { head: 'Kepala', back: 'Punggung', trail: 'Jejak lari' };
 const googleButton = () => { const t = document.createElement('template'); t.innerHTML = GOOGLE; const b = button([t.content.firstChild, 'Masuk dengan Google'], 'signIn', undefined, 'google'); return b; };
+const ADMIN_TABS = [['aku', 'Akunku'], ['orang', 'Pemain'], ['info', 'Umum'], ['ruang', 'Room']];
 const ROOM_TABS = [['online', 'Online'], ['bot', 'Lawan bot']];
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const symbol = (name) => { const t = document.createElement('template'); t.innerHTML = icon(name); return t.content.firstChild; };
@@ -29,7 +30,8 @@ export class Hub {
     for (const e of document.querySelectorAll('.gems')) e.textContent = gems.toLocaleString('id-ID');
   }
 
-  home({ name, photo, level, purse, badges, quests, board, ranked, heroPhoto }) {
+  home({ admin, name, photo, level, purse, badges, quests, board, ranked, heroPhoto }) {
+    $('adminButton').hidden = !admin;
     $('meName').textContent = name; $('mePhoto').src = photo;
     $('meLevel').textContent = `Lv. ${level.level}`; $('meXp').textContent = `EXP ${level.xp} / ${level.need}`;
     $('meBar').replaceChildren(...meter(level.xp, level.need).childNodes);
@@ -229,10 +231,45 @@ export class Hub {
       area, element('div', { className: 'row' }, button('Salin kode', 'copyCode'), button('Pulihkan', 'restore')),
       element('p', { className: 'note', text: note }),
       ...(mine || login.shown ? [] : [element('h3', { text: 'Admin' })]),
-      ...(mine || login.shown ? [] : admin ? [element('p', { text: 'Akses admin aktif. Semua karakter premium ada di koleksimu.' })] : [this.#adminField(), button('Buka akses admin', 'enterAdmin')]),
+      ...(mine || login.shown ? [] : admin ? [element('p', { text: 'Akses admin aktif. Semua karakter premium ada di koleksimu.' }), button('Buka panel admin', 'open', 'admin', 'primary')] : [this.#adminField(), button('Buka akses admin', 'enterAdmin')]),
       button(sure ? 'Ketuk lagi untuk menghapus semuanya' : 'Hapus data pemain', 'wipe', undefined, 'danger'),
     ] });
   }
+  /** Panel admin. `state` bukan 'in' berarti database belum tersambung, jadi hanya tab Akunku yang bisa dipakai. */
+  admin({ tab, state, note, people, loading, person, minus, sure, config, rooms, heroes, photo, mapName, mapPhoto }) {
+    const text = (id, label, props) => { const f = element(props.rows ? 'textarea' : 'input'); Object.assign(f, { id, autocomplete: 'off', ...props }); f.setAttribute('aria-label', label); f.addEventListener('keydown', (e) => e.stopPropagation()); return f; };
+    const rows = (...list) => element('ul', { className: 'rows' }, ...list), count = (n) => Number(n).toLocaleString('id-ID');
+    const row = (mark, title, sub, ...side) => element('li', {}, mark, element('div', {}, element('span', { text: title }), element('small', { text: sub })), ...side);
+    const show = (...body) => this.open('admin', { tabs: ADMIN_TABS, tab, body: [element('p', { className: 'note', text: note }), ...body] });
+    if (tab === 'aku') return show(rows(
+      row(symbol('coin'), '10.000 koin', 'Untuk mencoba toko', button('Tambah', 'cheat', 'coins', 'primary')), row(symbol('gem'), '500 permata', 'Untuk barang permata', button('Tambah', 'cheat', 'gems', 'primary')),
+      row(symbol('star'), 'Naik satu level', 'Level pemainmu', button('Naik', 'cheat', 'level', 'primary')), row(symbol('heroes'), 'Karakter naik 10 level', 'Karakter yang sedang dipakai', button('Naik', 'cheat', 'hero', 'primary')),
+      row(symbol('bag'), 'Semua barang', 'Topi, sayap, jejak, dan hadiah event', button('Buka', 'cheat', 'items', 'primary'))));
+    if (state !== 'in') return show(element('p', { text: { packed: 'Bagian ini hanya ada di situs RUNIVERSE, karena gim di dalam aplikasi Claude tidak boleh terhubung ke server.', off: 'Bagian ini aktif setelah Firebase dipasang dan kamu masuk dengan Gmail admin.', failed: 'Server belum bisa dihubungi. Periksa internet lalu muat ulang.', out: 'Masuk dengan Gmail admin dulu.' }[state] }), ...(state === 'out' ? [googleButton()] : []));
+    if (tab === 'orang' && person) {
+      const has = (person.gift.h ?? '').split(','), amount = text('giftAmount', 'Jumlah', { inputMode: 'numeric', maxLength: 7, placeholder: 'Jumlah', value: $('giftAmount')?.value ?? '1000' });
+      return show(rows(row(image(photo(person.hero)), person.name, `Level ${person.level}, ${count(person.points)} poin, ${count(person.coins)} koin, ${count(person.gems)} permata`, button('Tutup', 'person', ''))),
+        choice('giftSign', [['plus', 'Beri'], ['minus', 'Kurangi']], minus ? 'minus' : 'plus'), element('div', { className: 'row gift' }, amount, button('Koin', 'gift', 'coins', 'primary'), button('Permata', 'gift', 'gems', 'primary')),
+        element('h3', { text: 'Beri karakter premium' }), element('div', { className: 'goods' }, ...heroes.map((h) => { const b = button([image(photo(h.id)), element('span', { text: h.name }), element('small', { text: has.includes(h.id) ? 'Sudah diberi' : 'Beri' })], 'gift', h.id); b.disabled = has.includes(h.id); return b; })),
+        ...(person.mine ? [] : [element('h3', { text: 'Tindakan' }), element('div', { className: 'row' }, button(person.gift.b ? 'Buka blokir' : sure === 'block' ? 'Ketuk lagi untuk memblokir' : 'Blokir main online', 'block'), button(sure === 'unrank' ? 'Ketuk lagi untuk menghapus' : 'Hapus dari peringkat', 'unrank'))]));
+    }
+    if (tab === 'orang') {
+      const find = text('findPerson', 'Cari pemain', { type: 'search', placeholder: 'Cari nama pelari', value: $('findPerson')?.value ?? '' });
+      const list = rows(...people.map((x) => row(image(photo(x.hero)), x.name, `Level ${x.level}, ${count(x.points)} poin${x.gift.b ? ', diblokir' : ''}`, button('Kelola', 'person', x.id, 'primary'))));
+      const sift = () => { const q = find.value.trim().toLowerCase(); people.forEach((x, i) => { list.children[i].hidden = !x.name.toLowerCase().includes(q); }); };
+      find.addEventListener('input', sift); sift();
+      return show(find, ...(people.length ? [list] : [element('p', { text: loading ? 'Memuat daftar pemain…' : 'Belum ada pemain yang masuk dengan Google.' })]), element('p', { text: 'Maksimal 200 pemain yang terakhir aktif.' }));
+    }
+    if (tab === 'info') return show(element('h3', { text: 'Pengumuman di lobi' }), text('infoText', 'Pengumuman', { rows: 2, maxLength: 140, placeholder: 'Contoh: Turnamen malam ini jam 8!', value: $('infoText')?.value ?? config.info ?? '' }),
+      element('div', { className: 'row' }, button('Tayangkan', 'announce', 'on', 'primary'), button('Hapus', 'announce', 'off')),
+      rows(row(symbol('coin'), 'Koin dobel di semua arena', config.double ? 'Sedang menyala' : 'Mati', button(config.double ? 'Matikan' : 'Nyalakan', 'configure', 'double', config.double ? '' : 'primary')),
+        row(symbol('lock'), 'Tutup main online', config.closed ? 'Sedang ditutup, hanya admin yang bisa masuk' : 'Terbuka untuk semua', button(config.closed ? 'Buka' : 'Tutup', 'configure', 'closed'))));
+    return show(element('div', { className: 'row code' }, text('endCode', 'Kode room', { maxLength: 4, autocapitalize: 'characters', spellcheck: false, placeholder: 'KODE', value: $('endCode')?.value ?? '' }), button('Bubarkan', 'dissolve')),
+      element('div', { className: 'between' }, element('h3', { text: 'Room terbuka' }), button('Muat ulang', 'adminLoad')),
+      ...(rooms.length ? [element('ul', { className: 'rows maps' }, ...rooms.map((x) => row(image(mapPhoto(x.map)), `Room ${x.name}`, `${x.code}, ${mapName(x.map)}, ${x.count}/8`, button(sure === x.code ? 'Yakin?' : 'Bubarkan', 'dissolve', x.code))))] : [element('p', { text: loading ? 'Memuat room…' : 'Tidak ada room terbuka sekarang.' })]));
+  }
+  field(id) { return $(id)?.value ?? ''; }
+
   #adminField() { const f = element('input'); Object.assign(f, { id: 'adminCode', type: 'password', autocomplete: 'off', placeholder: 'Kode admin', maxLength: 40 }); f.setAttribute('aria-label', 'Kode admin'); f.addEventListener('keydown', (e) => e.stopPropagation()); return f; }
   get adminCode() { return $('adminCode').value; }
   get code() { return $('saveCode').value; }

@@ -55,7 +55,7 @@ export class Engine {
     this.last = performance.now();
     const frame = (now) => {
       requestAnimationFrame(frame);
-      const elapsed = Math.min((now - this.last) / 1000, 0.25);
+      const elapsed = Math.max(0, Math.min((now - this.last) / 1000, 0.25)); // gambar pertama bisa bertanda waktu lebih lama dari start()
       this.last = now;
       this.advance(Math.min(elapsed, 0.1));
       if (!document.hidden) this.#adapt(elapsed);

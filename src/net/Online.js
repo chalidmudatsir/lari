@@ -17,14 +17,14 @@ export class Online {
     // Edisi kemasan (di dalam Claude) tidak boleh menghubungi server luar
     this.packed = Boolean(globalThis.RUNIVERSE_URLS);
     this.configured = Boolean(FIREBASE.apiKey && FIREBASE.databaseURL) && !this.packed;
-    this.user = null; this.ready = false; this.failed = false; this.offset = 0; this.board = [];
+    this.config = {}; this.gift = {}; this.user = null; this.ready = false; this.failed = false; this.offset = 0; this.board = [];
   }
 
   /** Jam server dalam milidetik, supaya semua pemain memakai waktu yang sama. */
   get now() { return Date.now() + this.offset; }
   get admin() { return Boolean(this.user?.emailVerified) && ADMIN_EMAILS.includes(this.user.email?.toLowerCase()); }
 
-  async start(onUser) {
+  async start(onUser, { config, gift }) {
     if (!this.configured) return;
     try {
       const [app, auth, db] = await Promise.all(['app', 'auth', 'database'].map((name) => import(/* @vite-ignore */ `${SDK}${name}.js`)));
@@ -32,7 +32,13 @@ export class Online {
       this.a = auth; this.auth = auth.getAuth(main); this.auth.languageCode = 'id';
       this.f = db; this.db = db.getDatabase(main);
       db.onValue(this.at('.info/serverTimeOffset'), (s) => { this.offset = s.val() ?? 0; });
-      auth.onAuthStateChanged(this.auth, (user) => { this.user = user; this.ready = true; onUser(user); });
+      db.onValue(this.at('config'), (s) => { this.config = s.val() ?? {}; config(); }, (e) => console.warn(e));
+      auth.onAuthStateChanged(this.auth, (user) => {
+        this.user = user; this.ready = true; this.unwatch?.(); this.unwatch = null; this.gift = {};
+        // Hadiah dari admin dipasang setelah simpanan akun selesai dimuat (lihat onUser)
+        this.watchGift = () => { this.watchGift = null; this.unwatch = db.onValue(this.at(`gift/${user.uid}`), (s) => { this.gift = s.val() ?? {}; if (s.exists()) gift(this.gift); }, (e) => console.warn(e)); };
+        onUser(user);
+      });
     } catch (error) { console.warn(error); this.failed = true; onUser(null); }
   }
 
@@ -55,6 +61,31 @@ export class Online {
     if (!data || !this.user) return;
     try { await this.f.set(this.at(`users/${this.user.uid}`), { j: JSON.stringify(data), at: this.f.serverTimestamp() }); } catch (error) { console.warn('Simpanan akun tertunda', error); this.pending ??= data; }
   }
+
+  // ---- panel admin; semua izinnya diperiksa lagi oleh database.rules.json ----
+  /** Main online tertutup untuk pemain ini: diblokir, atau sedang ditutup admin untuk semua orang. */
+  get barred() { return this.gift.b ? 'Akunmu diblokir admin dari main online.' : this.config.closed && !this.admin ? 'Main online sedang ditutup sementara oleh admin.' : ''; }
+  /** Ringkasan pemain untuk daftar di panel admin. Tanpa alamat email. */
+  async postMe({ name, hero, level, points, coins, gems }) {
+    if (!this.user || this.now - (this.meAt ?? 0) < 20000) return;
+    this.meAt = this.now; const whole = (v) => Math.min(1e9, Math.floor(v));
+    await this.f.set(this.at(`people/${this.user.uid}`), { n: name, h: hero, v: Math.min(99999, level), p: whole(points), c: whole(coins), g: whole(gems), t: this.f.serverTimestamp() }).catch((e) => console.warn(e));
+  }
+  async readPeople() {
+    const [people, gifts] = await Promise.all([this.f.get(this.f.query(this.at('people'), this.f.orderByChild('t'), this.f.limitToLast(200))), this.f.get(this.at('gift'))]), list = [], all = gifts.val() ?? {};
+    people.forEach((c) => { const v = c.val(); list.unshift({ id: c.key, name: String(v.n), hero: v.h, level: v.v, points: v.p, coins: v.c, gems: v.g, at: v.t, gift: all[c.key] ?? {} }); });
+    return list;
+  }
+  /** Hadiah ditulis sebagai jumlah total; gim pemain memasang selisihnya sekali saja. */
+  async give(id, { coins = 0, gems = 0, hero, block }) {
+    const old = (await this.f.get(this.at(`gift/${id}`))).val() ?? {};
+    const next = { c: (old.c ?? 0) + coins, g: (old.g ?? 0) + gems, h: [...new Set([...(old.h ?? '').split(','), hero].filter(Boolean))].join(','), b: block ?? old.b ?? false, t: this.f.serverTimestamp() };
+    await this.f.set(this.at(`gift/${id}`), next);
+    return next;
+  }
+  async setConfig(change) { await this.f.set(this.at('config'), { info: '', double: false, closed: false, ...this.config, ...change, t: this.f.serverTimestamp() }); }
+  async dissolve(code) { await this.f.remove(this.at(`rooms/${code}`)); await this.f.remove(this.at(`open/${code}`)); }
+  async unrank(id) { await this.f.remove(this.at(`rank/${season()}/${id}`)); this.boardAt = 0; }
 
   // ---- papan peringkat ----
   async readBoard() {

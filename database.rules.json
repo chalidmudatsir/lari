@@ -23,7 +23,7 @@
           "p"
         ],
         "$uid": {
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true && !newData.exists()))",
+          ".write": "auth != null && ((auth.uid === $uid && root.child('gift').child(auth.uid).child('b').val() !== true) || (auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true && !newData.exists()))",
           ".validate": "$season.matches(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]$/) && newData.hasChildren(['n', 'h', 'p', 't']) && (!data.exists() || now - data.child('t').val() > 15000)",
           "n": {
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 12"
@@ -46,7 +46,7 @@
     "open": {
       ".read": "auth != null",
       "$code": {
-        ".write": "auth != null && (root.child('rooms').child($code).child('meta/host').val() === auth.uid || !root.child('rooms').child($code).child('meta').exists())",
+        ".write": "auth != null && (root.child('rooms').child($code).child('meta/host').val() === auth.uid || !root.child('rooms').child($code).child('meta').exists() || (auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true && !newData.exists()))",
         ".validate": "newData.hasChildren(['n', 'm', 'c', 't'])",
         "n": {
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 12"
@@ -114,7 +114,7 @@
         },
         "players": {
           "$uid": {
-            ".write": "auth != null && (auth.uid === $uid || (!newData.exists() && data.parent().parent().child('meta/host').val() === auth.uid))",
+            ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || (root.child('gift').child(auth.uid).child('b').val() !== true && (root.child('config/closed').val() !== true || (auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true))))) || (!newData.exists() && data.parent().parent().child('meta/host').val() === auth.uid))",
             ".validate": "newData.hasChildren(['n', 'h', 'l', 'r', 'a'])",
             "n": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 12"
@@ -159,6 +159,85 @@
             ".write": "auth != null && ($id === auth.uid || ($id.beginsWith('bot') && data.parent().parent().child('meta/host').val() === auth.uid) || (!newData.exists() && data.parent().parent().child('meta/host').val() === auth.uid))",
             ".validate": "newData.isNumber() && newData.val() > 20000"
           }
+        },
+        ".write": "auth != null && auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true && !newData.exists()"
+      }
+    },
+    "config": {
+      ".read": true,
+      ".write": "auth != null && auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true",
+      "info": {
+        ".validate": "newData.isString() && newData.val().length <= 140"
+      },
+      "double": {
+        ".validate": "newData.isBoolean()"
+      },
+      "closed": {
+        ".validate": "newData.isBoolean()"
+      },
+      "t": {
+        ".validate": "newData.val() === now"
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "people": {
+      ".read": "auth != null && auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true",
+      ".indexOn": [
+        "t"
+      ],
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['n', 'h', 'v', 'p', 'c', 'g', 't'])",
+        "n": {
+          ".validate": "newData.isString() && newData.val().length <= 12 && newData.val().length > 0"
+        },
+        "h": {
+          ".validate": "newData.isString() && newData.val().length <= 12"
+        },
+        "v": {
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99999"
+        },
+        "p": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+        },
+        "c": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+        },
+        "g": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+        },
+        "t": {
+          ".validate": "newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "gift": {
+      ".read": "auth != null && auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email === 'mchalidmudatsir@gmail.com' && auth.token.email_verified === true",
+        "c": {
+          ".validate": "newData.isNumber() && newData.val() >= -100000000 && newData.val() <= 100000000"
+        },
+        "g": {
+          ".validate": "newData.isNumber() && newData.val() >= -100000000 && newData.val() <= 100000000"
+        },
+        "h": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "b": {
+          ".validate": "newData.isBoolean()"
+        },
+        "t": {
+          ".validate": "newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

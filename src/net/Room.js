@@ -85,6 +85,7 @@ export class Room {
   async #restore() {
     const { f } = this.online;
     try {
+      if (!(await f.get(this.#at('meta'))).exists()) throw new Error('room dibubarkan');
       for (const path of [`seats/${this.lane}`, `players/${this.me}`, `run/${this.me}`]) await f.onDisconnect(this.#at(path)).remove();
       await f.set(this.#at(`seats/${this.lane}`), this.me);
       await f.set(this.#at(`players/${this.me}`), this.last);
