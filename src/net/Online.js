@@ -1,4 +1,4 @@
-import { ADMIN_EMAILS, DATABASES, FIREBASE } from '../backend/firebase-config.js';
+import { ADMIN_EMAILS, FIREBASE } from '../backend/firebase-config.js';
 import { season } from '../progress/Live.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-';
@@ -12,14 +12,11 @@ const ERRORS = {
 };
 
 /**
- * Cari database yang siap dipakai. `config` boleh dibaca siapa saja, jadi jawabannya menunjukkan keadaannya:
- * 200 siap, 401 aturannya belum dipasang, 404 belum dibuat.
+ * Periksa kesiapan database. `config` boleh dibaca siapa saja, jadi jawabannya menunjukkan keadaannya:
+ * 200 siap, 401 aturannya belum dipasang, selain itu belum dibuat atau tidak terjangkau.
  */
-const find = async () => {
-  const replies = await Promise.all(DATABASES.map(async (url) => {
-    try { const { status } = await fetch(`${url}/config.json`, { signal: AbortSignal.timeout(8000), cache: 'no-store' }); return { url, state: status === 200 ? 'live' : status === 401 ? 'locked' : 'missing' }; } catch { return { url, state: 'missing' }; }
-  }));
-  return replies.find((r) => r.state === 'live') ?? replies.find((r) => r.state === 'locked') ?? replies[0];
+const probe = async () => {
+  try { const { status } = await fetch(`${FIREBASE.databaseURL}/config.json`, { signal: AbortSignal.timeout(8000), cache: 'no-store' }); return status === 200 ? 'live' : status === 401 ? 'locked' : 'missing'; } catch { return 'missing'; }
 };
 
 /** Pintu ke Firebase: login Google, simpanan akun, dan papan peringkat pemain. Ruang balapan ada di Room.js. */
@@ -40,16 +37,16 @@ export class Online {
   async start(onUser, { config, gift }) {
     if (!this.configured) return;
     try {
-      const load = (name) => import(/* @vite-ignore */ `${SDK}${name}.js`), [app, auth, base] = await Promise.all([load('app'), load('auth'), find()]);
+      const load = (name) => import(/* @vite-ignore */ `${SDK}${name}.js`), [app, auth, state] = await Promise.all([load('app'), load('auth'), probe()]);
       const main = app.initializeApp(FIREBASE);
       this.a = auth; this.auth = auth.getAuth(main); this.auth.languageCode = 'id';
-      const db = base.state === 'live' ? await load('database') : null;
+      const db = state === 'live' ? await load('database') : null;
       if (db) {
-        this.f = db; this.db = db.getDatabase(main, base.url);
+        this.f = db; this.db = db.getDatabase(main);
         db.onValue(this.at('.info/serverTimeOffset'), (s) => { this.offset = s.val() ?? 0; });
         db.onValue(this.at('config'), (s) => { this.config = s.val() ?? {}; config(); }, (e) => console.warn(e));
       }
-      this.state = base.state; config();
+      this.state = state; config();
       auth.onAuthStateChanged(this.auth, (user) => {
         this.user = user; this.ready = true; this.unwatch?.(); this.unwatch = null; this.gift = {};
         // Hadiah dari admin dipasang setelah simpanan akun selesai dimuat (lihat onUser)

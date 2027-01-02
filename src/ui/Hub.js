@@ -1,3 +1,4 @@
+import { FIREBASE } from '../backend/firebase-config.js';
 import { $, element, formatTime } from './dom.js';
 import { GOOGLE } from './google.js';
 import { icon, logo } from './icons.js';
@@ -246,8 +247,8 @@ export class Hub {
       row(symbol('star'), 'Naik satu level', 'Level pemainmu', button('Naik', 'cheat', 'level', 'primary')), row(symbol('heroes'), 'Karakter naik 10 level', 'Karakter yang sedang dipakai', button('Naik', 'cheat', 'hero', 'primary')),
       row(symbol('bag'), 'Semua barang', 'Topi, sayap, jejak, dan hadiah event', button('Buka', 'cheat', 'items', 'primary'))));
     if (state === 'nodb') {
-      const go = Object.assign(element('a', { className: 'primary', text: 'Buka Firebase' }), { href: 'https://console.firebase.google.com/project/raja-futsal/database', target: '_blank', rel: 'noopener' }), box = rules && text('rulesText', 'Aturan database', { rows: 4, readOnly: true, value: rules });
-      return show(element('h3', { text: locked ? 'Tinggal pasang aturannya' : 'Nyalakan main online' }), element('p', { text: locked ? 'Database sudah dibuat, tapi aturannya belum terpasang.' : 'Login sudah jalan. Main online, daftar pemain, dan pengumuman butuh satu database di Firebase Raja Futsal. Data futsal tidak tersentuh.' }),
+      const go = Object.assign(element('a', { className: 'primary', text: 'Buka Firebase' }), { href: `https://console.firebase.google.com/project/${FIREBASE.projectId}/database`, target: '_blank', rel: 'noopener' }), box = rules && text('rulesText', 'Aturan database', { rows: 4, readOnly: true, value: rules });
+      return show(element('h3', { text: locked ? 'Tinggal pasang aturannya' : 'Nyalakan main online' }), element('p', { text: locked ? 'Database sudah dibuat, tapi aturannya belum terpasang.' : 'Login sudah jalan. Database untuk main online belum bisa dihubungi. Kalau sudah pernah dibuat, periksa internet lalu ketuk Cek lagi.' }),
         element('ol', { className: 'steps' }, ...[...(locked ? [] : ['Buka Firebase, pilih Create Database.', 'Lokasi Singapore, lalu pilih locked mode.']), 'Buka tab Rules dan hapus isinya.', 'Tempel aturan dari tombol Salin aturan, lalu tekan Publish.', 'Kembali ke sini dan ketuk Cek lagi.'].map((t) => element('li', { text: t }))),
         element('div', { className: 'row' }, go, button('Salin aturan', 'copyRules', undefined, 'primary')), button('Cek lagi', 'recheck'), ...(box ? [box] : []));
     }

@@ -31,14 +31,11 @@ npm run dev
 
 ## Login Google dan main online
 
-Gim ini memakai proyek Firebase yang sama dengan Raja Futsal (`raja-futsal`), jadi login Google langsung aktif. Datanya tidak bercampur: Raja Futsal memakai Firestore, RUNIVERSE memakai Realtime Database, dan aturan keduanya terpisah.
+Keduanya memakai proyek Firebase khusus, `runiverse-game`: Authentication (Google) dan Realtime Database di Singapura. Konfigurasinya ada di `src/backend/firebase-config.js`.
 
-Main online, simpanan akun di server, dan perintah admin ke pemain lain butuh Realtime Database. Membuatnya cukup sekali:
+Kalau pindah ke proyek lain: aktifkan login Google, tambahkan alamat situs di Authorized domains, buat Realtime Database, pasang `public/database.rules.json` di tab Rules, lalu ganti isi `firebase-config.js`.
 
-1. Buka https://console.firebase.google.com/project/raja-futsal/database dan buat database di Singapore dengan locked mode.
-2. Di tab Rules, ganti seluruh isinya dengan `public/database.rules.json`, lalu tekan Publish.
-
-Gim memeriksa database itu setiap dibuka dan menyalakan main online sendiri. Selama belum ada, login tetap jalan dan kemajuan tersimpan di perangkat. Kalau nama database bukan nama bawaan, tambahkan alamatnya ke `DATABASES` di `src/backend/firebase-config.js`.
+Gim memeriksa database setiap dibuka. Kalau tidak terjangkau, login tetap jalan dan kemajuan tersimpan di perangkat.
 
 Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: `ADMIN_EMAILS` di `firebase-config.js` dan di `public/database.rules.json`.
 
