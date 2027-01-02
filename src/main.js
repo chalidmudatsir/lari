@@ -49,7 +49,7 @@ async function boot() {
     ...act('home', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
     setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
   }, settings);
-  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
+  const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad', 'copyRules', 'recheck'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
   hub.onName = call('rename');
   ui.show('loading');
 
@@ -223,7 +223,7 @@ async function boot() {
     },
     _postMe() { if (storage.account) online.postMe({ name: settings.name, hero: heroById(settings.hero).id, level: storage.level.level, points: storage.ranked.points, coins: storage.coins, gems: storage.gems }); },
     /** Pengumuman atau pengaturan dari admin berubah. */
-    _config() { if (this.place === 'home' || (this.place === 'panel' && this.kind !== 'admin')) this._refresh(); if (net && !this.busy && online.barred) this._evict(); },
+    _config() { document.querySelector('.custom small').textContent = online.packed || !online.configured || ['missing', 'locked'].includes(online.state) ? 'Room lawan bot' : 'Online dengan teman'; if (this.place === 'home' || (this.place === 'panel' && this.kind !== 'admin')) this._refresh(); if (net && !this.busy && online.barred) this._evict(); },
     /** Hadiah atau blokir dari admin. */
     _gift(gift) {
       const text = storage.receive(gift);
@@ -233,9 +233,19 @@ async function boot() {
     async _evict() { await this.quit(); this.home(); this.open('match'); this.netNote = online.barred; this._panel(); },
 
     // ---- panel admin ----
+    async copyRules() {
+      if (!this.rules) { this.adminNote = 'Aturan belum termuat. Ketuk sekali lagi.'; this.adminLoad(); this._panel(); return; }
+      try { await navigator.clipboard.writeText(this.rules); this.adminNote = 'Aturan tersalin. Tempel di tab Rules, lalu tekan Publish.'; } catch { this.rulesShown = true; this.adminNote = 'Salin semua teks di kotak paling bawah.'; }
+      this._panel();
+    },
+    recheck() { location.reload(); },
     cheat(kind) { this.adminNote = storage.cheat(kind); this._cheer(); this._panel(); },
     async adminLoad() {
       if (!storage.account || !online.admin) return;
+      if (!online.live) { // disiapkan lebih dulu, karena Safari hanya mengizinkan menyalin tepat saat tombol diketuk
+        try { this.rules ??= await (await fetch(new URL('database.rules.json', document.baseURI))).text(); } catch (error) { console.warn(error); }
+        return;
+      }
       this.adminBusy = true; this._panel();
       try { if (this.view === 'orang') this.people = await online.readPeople(); if (this.view === 'ruang') this.rooms = await online.openRooms(); } catch (error) { console.warn(error); this.adminNote = 'Belum bisa dimuat. Periksa internet dan aturan database.'; }
       this.adminBusy = false;
@@ -285,7 +295,7 @@ async function boot() {
     _post() { if (storage.account) online.postRank({ name: settings.name, hero: heroById(settings.hero).id, points: storage.ranked.points }); },
 
     async refreshRooms() {
-      if (!storage.account) return;
+      if (!storage.account || !online.live) return;
       try { this.rooms = await online.openRooms(); } catch (error) { console.warn(error); this.rooms = []; this.netNote = 'Daftar room belum bisa dimuat. Periksa internetmu.'; }
       if (this.place === 'panel' && this.kind === 'match') this._panel();
     },
@@ -410,7 +420,7 @@ async function boot() {
       if (this.busy || this.readyLanes.size || (kind === 'admin' && !storage.admin)) return;
       if (this.place !== 'panel') this.from = this.place === 'room' ? 'room' : 'home';
       this.place = 'panel';
-      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured ? 'bot' : 'online', quests: 'daily', records: 'season', admin: storage.account ? 'orang' : 'aku' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
+      Object.assign(this, { kind, view: { shop: 'char', heroes: 'skill', match: this.from === 'room' || online.packed || !online.configured || online.failed || ['missing', 'locked'].includes(online.state) ? 'bot' : 'online', quests: 'daily', records: 'season', admin: storage.account ? 'orang' : 'aku' }[kind], picked: null, sure: false, accountNote: '', code: '', friendNote: '', dropping: null, focus: kind === 'heroes' ? heroById(settings.hero).id : null, loading: false });
       if (kind === 'match') this.plan = { map: settings.map, rivals: this.from === 'room' ? this._rivals() : settings.rivals, skill: settings.skill };
       this.netNote = ''; this.adminNote = ''; this.chosen = null;
       this._plaza();
@@ -446,10 +456,10 @@ async function boot() {
       }
       if (this.kind === 'gems') hub.list('gems', { intro: 'Permata didapat dari kenaikan level, prestasi, event, dan hadiah harian. Tidak dijual dengan uang.', rows: [{ icon: 'coin', title: `Tukar ${EXCHANGE.gems} permata`, text: `Dapat ${EXCHANGE.coins} koin`, acts: [['Tukar', 'exchange', undefined, 'primary', storage.gems < EXCHANGE.gems]] }, { icon: 'shop', title: 'Barang permata', text: 'Syal bintang dan lainnya di toko', acts: [['Toko', 'open', 'shop']] }, { icon: 'quests', title: 'Cari permata', text: 'Tiap prestasi memberi 5 permata', acts: [['Misi', 'open', 'quests']] }] });
       if (this.kind === 'friends') hub.friends({ friends: storage.friends, heroPhoto, maps: MAPS, mine: (id) => storage.best(id), code: this.code, note: this.friendNote, asking: this.dropping });
-      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, packed: online.packed, email: storage.account ? online.user?.email : null } });
-      if (this.kind === 'admin') hub.admin({ tab: this.view, state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : online.admin && storage.account ? 'in' : 'out', note: this.adminNote, people: this.people ?? [], loading: this.adminBusy, person: this._person(), minus: this.minus, sure: this.sure, config: online.config, rooms: this.rooms ?? [], heroes: PREMIUM, photo: (id) => portrait(heroById(id).id), mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
+      if (this.kind === 'account') hub.account({ name: settings.name, level: storage.level, stats: storage.data.stats, since: storage.data.since, note: this.accountNote, code: this.code, sure: this.sure, admin: storage.admin, login: { shown: online.configured, cloud: online.live, packed: online.packed, email: storage.account ? online.user?.email : null } });
+      if (this.kind === 'admin') hub.admin({ tab: this.view, state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !(online.admin && storage.account) ? 'out' : online.live ? 'in' : 'nodb', locked: online.state === 'locked', rules: this.rulesShown && this.rules, note: this.adminNote, people: this.people ?? [], loading: this.adminBusy, person: this._person(), minus: this.minus, sure: this.sure, config: online.config, rooms: this.rooms ?? [], heroes: PREMIUM, photo: (id) => portrait(heroById(id).id), mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
       if (this.kind === 'choose' && this.choice) { const row = (d, title, icon, which) => ({ icon, title, text: `Level ${levelOf(d.xp ?? 0).level}, ${(d.coins ?? 0).toLocaleString('id-ID')} koin, ${d.stats?.races ?? 0} balapan`, acts: [['Pakai', 'keep', which, 'primary']] }); hub.list('choose', { intro: 'Akunmu sudah punya data, dan di perangkat ini ada data tamu. Pilih satu untuk dilanjutkan di akunmu.', rows: [row(this.choice.account, 'Data akun Google', 'friends', 'account'), row(this.choice.guest, 'Data tamu di perangkat ini', 'heroes', 'guest')], foot: ['Kalau memilih data tamu, data akun yang lama diganti.'] }); }
-      if (this.kind === 'match' && this.view === 'online') hub.online({ state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : storage.account ? 'in' : 'out', rooms: this.rooms ?? [], note: this.netNote, secret: this.secret, mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
+      if (this.kind === 'match' && this.view === 'online') hub.online({ state: online.packed ? 'packed' : !online.configured ? 'off' : online.failed ? 'failed' : !storage.account ? 'out' : online.live ? 'in' : 'nodb', rooms: this.rooms ?? [], note: this.netNote, secret: this.secret, mapName: (id) => mapById(id).name, mapPhoto: (id) => mapPhoto(mapById(id)) });
       else if (this.kind === 'match') hub.match({ tabs: this.from !== 'room', maps: MAPS, photo: mapPhoto, best: (id) => storage.best(id), draft: this.plan, editing: this.from === 'room' });
     },
 
@@ -806,7 +816,7 @@ async function boot() {
   engine.start();
   ui.google({ show: online.configured, name: '', busy: true });
   online.start(onUser, { config: () => game._config(), gift: (gift) => game._gift(gift) });
-  if (online.packed || !online.configured) document.querySelector('.custom small').textContent = 'Room lawan bot';
+  game._config();
   window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui, assets, photos, online, get net() { return net; } };
 }
 

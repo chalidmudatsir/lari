@@ -222,7 +222,7 @@ export class Hub {
     const label = element('label', { className: 'field', text: 'Nama pelari' }); label.append(field);
     const mine = Boolean(login.email);
     this.open('account', { body: [
-      ...(mine ? [element('ul', { className: 'rows' }, element('li', {}, symbol('friends'), element('div', {}, element('span', { text: login.email }), element('small', { text: admin ? 'Admin. Semua karakter premium terbuka.' : 'Kemajuan tersimpan di akun Google ini' })), button('Keluar', 'signOut')))] : login.shown ? [element('p', { text: 'Masuk supaya kemajuanmu aman di akun dan bisa main online.' }), googleButton()] : []),
+      ...(mine ? [element('ul', { className: 'rows' }, element('li', {}, symbol('friends'), element('div', {}, element('span', { text: login.email }), element('small', { text: admin ? 'Admin. Semua karakter premium terbuka.' : login.cloud ? 'Kemajuan tersimpan di akun Google ini' : 'Sudah masuk. Kemajuan tersimpan di perangkat ini' })), button('Keluar', 'signOut')))] : login.shown ? [element('p', { text: 'Masuk supaya kemajuanmu aman di akun dan bisa main online.' }), googleButton()] : []),
       label,
       element('div', { className: 'level' }, element('b', { text: `Level ${level.level}` }), meter(level.xp, level.need), element('small', { text: `${level.xp}/${level.need} XP` })),
       element('dl', { className: 'figures' }, ...figures.map(([k, v]) => element('div', {}, element('dd', { text: v }), element('dt', { text: k })))),
@@ -236,7 +236,7 @@ export class Hub {
     ] });
   }
   /** Panel admin. `state` bukan 'in' berarti database belum tersambung, jadi hanya tab Akunku yang bisa dipakai. */
-  admin({ tab, state, note, people, loading, person, minus, sure, config, rooms, heroes, photo, mapName, mapPhoto }) {
+  admin({ tab, state, locked, rules, note, people, loading, person, minus, sure, config, rooms, heroes, photo, mapName, mapPhoto }) {
     const text = (id, label, props) => { const f = element(props.rows ? 'textarea' : 'input'); Object.assign(f, { id, autocomplete: 'off', ...props }); f.setAttribute('aria-label', label); f.addEventListener('keydown', (e) => e.stopPropagation()); return f; };
     const rows = (...list) => element('ul', { className: 'rows' }, ...list), count = (n) => Number(n).toLocaleString('id-ID');
     const row = (mark, title, sub, ...side) => element('li', {}, mark, element('div', {}, element('span', { text: title }), element('small', { text: sub })), ...side);
@@ -245,6 +245,12 @@ export class Hub {
       row(symbol('coin'), '10.000 koin', 'Untuk mencoba toko', button('Tambah', 'cheat', 'coins', 'primary')), row(symbol('gem'), '500 permata', 'Untuk barang permata', button('Tambah', 'cheat', 'gems', 'primary')),
       row(symbol('star'), 'Naik satu level', 'Level pemainmu', button('Naik', 'cheat', 'level', 'primary')), row(symbol('heroes'), 'Karakter naik 10 level', 'Karakter yang sedang dipakai', button('Naik', 'cheat', 'hero', 'primary')),
       row(symbol('bag'), 'Semua barang', 'Topi, sayap, jejak, dan hadiah event', button('Buka', 'cheat', 'items', 'primary'))));
+    if (state === 'nodb') {
+      const go = Object.assign(element('a', { className: 'primary', text: 'Buka Firebase' }), { href: 'https://console.firebase.google.com/project/raja-futsal/database', target: '_blank', rel: 'noopener' }), box = rules && text('rulesText', 'Aturan database', { rows: 4, readOnly: true, value: rules });
+      return show(element('h3', { text: locked ? 'Tinggal pasang aturannya' : 'Nyalakan main online' }), element('p', { text: locked ? 'Database sudah dibuat, tapi aturannya belum terpasang.' : 'Login sudah jalan. Main online, daftar pemain, dan pengumuman butuh satu database di Firebase Raja Futsal. Data futsal tidak tersentuh.' }),
+        element('ol', { className: 'steps' }, ...[...(locked ? [] : ['Buka Firebase, pilih Create Database.', 'Lokasi Singapore, lalu pilih locked mode.']), 'Buka tab Rules dan hapus isinya.', 'Tempel aturan dari tombol Salin aturan, lalu tekan Publish.', 'Kembali ke sini dan ketuk Cek lagi.'].map((t) => element('li', { text: t }))),
+        element('div', { className: 'row' }, go, button('Salin aturan', 'copyRules', undefined, 'primary')), button('Cek lagi', 'recheck'), ...(box ? [box] : []));
+    }
     if (state !== 'in') return show(element('p', { text: { packed: 'Bagian ini hanya ada di situs RUNIVERSE, karena gim di dalam aplikasi Claude tidak boleh terhubung ke server.', off: 'Bagian ini aktif setelah Firebase dipasang dan kamu masuk dengan Gmail admin.', failed: 'Server belum bisa dihubungi. Periksa internet lalu muat ulang.', out: 'Masuk dengan Gmail admin dulu.' }[state] }), ...(state === 'out' ? [googleButton()] : []));
     if (tab === 'orang' && person) {
       const has = (person.gift.h ?? '').split(','), amount = text('giftAmount', 'Jumlah', { inputMode: 'numeric', maxLength: 7, placeholder: 'Jumlah', value: $('giftAmount')?.value ?? '1000' });
@@ -278,7 +284,7 @@ export class Hub {
   online({ state, rooms, note, secret, mapName, mapPhoto }) {
     const field = element('input'); Object.assign(field, { id: 'roomInput', maxLength: 4, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: 'KODE', value: $('roomInput')?.value ?? '' });
     field.setAttribute('aria-label', 'Kode room'); field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('joinButton').click(); });
-    const say = { packed: 'Main online tersedia di situs RUNIVERSE. Di dalam aplikasi Claude, gim tidak boleh terhubung ke server.', off: 'Login Google dan main online belum diaktifkan di situs ini.', failed: 'Layanan login belum bisa dimuat. Periksa internet atau pemblokir iklan, lalu muat ulang.', out: 'Masuk dulu supaya temanmu tahu siapa yang balapan. Kemajuanmu juga ikut tersimpan di akun.' }[state];
+    const say = { packed: 'Main online tersedia di situs RUNIVERSE. Di dalam aplikasi Claude, gim tidak boleh terhubung ke server.', off: 'Login Google dan main online belum diaktifkan di situs ini.', nodb: 'Kamu sudah masuk. Main online sedang disiapkan, sementara ini kamu bisa balapan lawan bot.', failed: 'Layanan login belum bisa dimuat. Periksa internet atau pemblokir iklan, lalu muat ulang.', out: 'Masuk dulu supaya temanmu tahu siapa yang balapan. Kemajuanmu juga ikut tersimpan di akun.' }[state];
     const warn = element('p', { className: 'note', text: note ?? '' });
     if (say) { this.open('match', { tabs: ROOM_TABS, tab: 'online', body: [element('p', { text: say }), ...(state === 'out' ? [googleButton()] : []), warn] }); return; }
     const join = button('Gabung', 'joinRoom', undefined, 'primary'); join.id = 'joinButton';

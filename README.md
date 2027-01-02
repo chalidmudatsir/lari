@@ -31,19 +31,20 @@ npm run dev
 
 ## Login Google dan main online
 
-Keduanya memakai Firebase (Authentication dan Realtime Database) dan tidak aktif selama `src/backend/firebase-config.js` kosong; gim tetap bisa dimainkan sebagai tamu.
+Gim ini memakai proyek Firebase yang sama dengan Raja Futsal (`raja-futsal`), jadi login Google langsung aktif. Datanya tidak bercampur: Raja Futsal memakai Firestore, RUNIVERSE memakai Realtime Database, dan aturan keduanya terpisah.
 
-1. Di https://console.firebase.google.com buat proyek **baru**, terpisah dari gim lain. Aturan database berlaku untuk satu proyek penuh, jadi menempelkan aturan ini di proyek lain akan menimpa aturan gim itu.
-2. Authentication > Sign-in method: aktifkan **Google**.
-3. Authentication > Settings > Authorized domains: tambahkan alamat situs, misalnya `chalidmudatsir.github.io`.
-4. Realtime Database: buat database (Singapore paling dekat), lalu tempel isi `database.rules.json` di tab Rules dan tekan Publish.
-5. Project settings > Your apps: daftarkan aplikasi Web, lalu salin `apiKey`, `authDomain`, `databaseURL`, `projectId`, dan `appId` ke `src/backend/firebase-config.js`. Nilai ini bukan rahasia.
+Main online, simpanan akun di server, dan perintah admin ke pemain lain butuh Realtime Database. Membuatnya cukup sekali:
 
-Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: `ADMIN_EMAILS` di `firebase-config.js` dan di `database.rules.json`.
+1. Buka https://console.firebase.google.com/project/raja-futsal/database dan buat database di Singapore dengan locked mode.
+2. Di tab Rules, ganti seluruh isinya dengan `public/database.rules.json`, lalu tekan Publish.
+
+Gim memeriksa database itu setiap dibuka dan menyalakan main online sendiri. Selama belum ada, login tetap jalan dan kemajuan tersimpan di perangkat. Kalau nama database bukan nama bawaan, tambahkan alamatnya ke `DATABASES` di `src/backend/firebase-config.js`.
+
+Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: `ADMIN_EMAILS` di `firebase-config.js` dan di `public/database.rules.json`.
 
 ### Panel admin
 
-Tombol perisai di lobi hanya muncul untuk admin. Isinya: alat uji akun sendiri, daftar pemain (beri atau kurangi koin dan permata, beri karakter premium, blokir, hapus dari peringkat), pengumuman, koin dobel, tutup main online, dan bubarkan room. Semua perintah ke pemain lain diperiksa oleh `database.rules.json`, jadi kalau berkas itu berubah, tempel ulang isinya di Firebase. Selama Firebase belum dipasang, panel bisa dibuka dengan kode admin di Akun dan hanya tab Akunku yang aktif.
+Tombol perisai di lobi hanya muncul untuk admin. Isinya: alat uji akun sendiri, daftar pemain (beri atau kurangi koin dan permata, beri karakter premium, blokir, hapus dari peringkat), pengumuman, koin dobel, tutup main online, dan bubarkan room. Semua perintah ke pemain lain diperiksa oleh `public/database.rules.json`, jadi kalau berkas itu berubah, tempel ulang isinya di Firebase. Selama database belum dibuat, hanya tab Akunku yang aktif.
 
 Tiap HP menghitung pelarinya sendiri dan mengirim posisinya 10 kali per detik; tuan room menjalankan bot dan waktu mulai. Kalau tuan room keluar, pemain lain menggantikannya. Aturan database menjaga tanda admin, data milik orang lain, kendali room, dan lonjakan poin peringkat. Koin, level, dan waktu finis dihitung di perangkat pemain, jadi belum kebal terhadap pemain yang sengaja mengutak-atik gim.
 

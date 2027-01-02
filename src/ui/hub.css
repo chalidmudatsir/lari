@@ -88,6 +88,7 @@ svg { display: block; }
 .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 8px; margin: 4px 0; } .figures dd { margin: 0; font-size: 22px; font-weight: 900; line-height: 1.1; } .figures dt { color: #cfe8ff; font-size: 14px; line-height: 1.25; }
 .figures div { display: grid; align-content: start; } .danger { background: none; color: #ffb3b3; } .note:empty { display: none; } #panelBody .note { color: var(--gold); }
 
+.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; font-weight: 600; } #panelBody a.primary { display: grid; place-items: center; text-decoration: none; border-radius: 16px; }
 .gift { grid-template-columns: 1fr 1fr 1fr; } .goods button:disabled { opacity: .55; } .rows li[hidden] { display: none; }
 @media (max-aspect-ratio: 1/1) { .sheet[data-kind=match], .sheet[data-kind=account], .sheet[data-kind=admin] { height: 82%; } .sheet[data-kind=heroes], .sheet[data-kind=shop] { height: 66%; } }
 
