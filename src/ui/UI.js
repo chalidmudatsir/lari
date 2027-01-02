@@ -1,13 +1,15 @@
 import { $, element, formatTime } from './dom.js';
+import { SPEEDS } from '../race/Cheats.js';
 
 /** Layar balapan, cerita, pengaturan, dan pergantian layar. Lobi dan ruang pertandingan ada di Hub.js. */
 export class UI {
   constructor(actions, settings) {
-    this.screens = ['loading', 'menu', 'home', 'panel', 'room', 'story', 'hud', 'pause', 'result'];
+    this.screens = ['loading', 'menu', 'home', 'panel', 'room', 'story', 'hud', 'pause', 'cheat', 'result'];
     this.touch = { stickZone: $('stickZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), lookZone: $('lookZone'), jump: $('jump'), slide: $('slide'), fury: $('fury'), dash: $('dash') };
     for (const [id, action] of Object.entries({
-      enter: 'enter', asAdmin: 'enterAsAdmin', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause', google: 'signIn',
+      enter: 'enter', asAdmin: 'enterAsAdmin', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause', cheatButton: 'cheats', closeCheat: 'resume', google: 'signIn',
     })) $(id).addEventListener('click', () => actions[action]());
+    $('cheat').addEventListener('click', (e) => { const key = e.target.closest('[data-cheat]')?.dataset.cheat; if (key) actions.useCheat(key); });
     $('openSettings').addEventListener('click', () => this.settings(true));
     $('closeSettings').addEventListener('click', () => this.settings(false));
     this.fill(settings);
@@ -99,6 +101,16 @@ export class UI {
     if (race.closing !== null) $('closing').textContent = Math.ceil(race.closing);
   }
 
+  /** Panel cheat admin. `state` kosong berarti tombolnya disembunyikan. */
+  cheats(on, used) { $('cheatButton').hidden = !on; $('cheatButton').classList.toggle('used', used); }
+  cheatPanel(state, note) {
+    const item = (key, text, on) => { const b = element('button', { text }); b.dataset.cheat = key; if (on !== undefined) b.setAttribute('aria-pressed', Boolean(on)); return b; };
+    $('cheatSpeed').replaceChildren(...SPEEDS.map((n) => item(`speed:${n}`, `${String(n).replace('.', ',')}x`, state.speed === n)));
+    $('cheatSwitch').replaceChildren(item('fly', 'Terbang', state.fly), item('jump', 'Lompat tinggi', state.jump), item('god', 'Kebal', state.god), item('power', 'Fury penuh', state.power), item('freeze', 'Bekukan bot', state.freeze));
+    $('cheatJump').replaceChildren(item('go:next', 'Checkpoint berikutnya'), item('go:near', 'Dekat finis'), item('go:win', 'Finis sekarang'));
+    $('cheatNote').textContent = note;
+  }
+
   flash(text, tone = '') {
     const el = $('flash');
     el.textContent = text;
@@ -121,9 +133,9 @@ export class UI {
   /** Dipanggil berulang selama pelari lain masih di lintasan. */
   ranking(race, note) {
     const mine = race.order.indexOf(race.player) + 1;
-    $('resultTitle').textContent = race.player.retired ? 'Waktu habis' : race.runners.length === 1 ? 'Selesai!' : mine === 1 ? 'Juara satu!' : `Peringkat ${mine}`;
+    $('resultTitle').textContent = race.player.retired ? 'Waktu habis' : race.player.cheat && race.apart ? 'Finis sebagai GM' : race.runners.length === 1 ? 'Selesai!' : mine === 1 ? 'Juara satu!' : `Peringkat ${mine}`;
     $('ranking').replaceChildren(...race.order.map((r, i) => element('li', { className: r.mine ? 'me' : '' },
-      element('span', { text: i + 1 }), element('i', { color: r.color }), element('span', { text: r.name }),
+      element('span', { text: r.cheat && race.apart ? '–' : i + 1 }), element('i', { color: r.color }), element('span', { text: r.cheat ? `${r.name} (cheat)` : r.name }),
       element('span', { text: r.time !== null ? formatTime(r.time) : r.retired ? 'Tidak finis' : `Berlari ${Math.round(r.tracker.progress * 100)}%` }))));
     $('resultNote').textContent = note;
   }

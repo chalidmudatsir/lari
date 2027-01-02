@@ -24,6 +24,7 @@ export class Character {
     this.tilt = this.avatar.tilt;
     this.animator = this.avatar.animator;
     this.power = 1;
+    this.cheat = null; // hanya diisi lewat panel cheat admin
 
     // Collider tanpa rigid body: posisinya kita atur sendiri, jadi perubahan tinggi berlaku seketika.
     this.half = TUNING.standHalf;
@@ -42,7 +43,7 @@ export class Character {
   }
 
   /** Laju puncak saat ini, termasuk kemampuan bot dan Fury. */
-  get topSpeed() { return TUNING.speed * this.power * this.body.speed * (this.quick ? 1.045 : 1) * (this.sonic > 0 && this.grounded ? 1.07 : 1) * Math.max(this.fury > 0 ? 1.32 : 1, this.boost > 0 ? TUNING.landBoost : 1, this.dashing ? TUNING.dash : 1, this.gliding ? TUNING.glide : 1); }
+  get topSpeed() { return TUNING.speed * (this.cheat?.speed ?? 1) * this.power * this.body.speed * (this.quick ? 1.045 : 1) * (this.sonic > 0 && this.grounded ? 1.07 : 1) * Math.max(this.fury > 0 ? 1.32 : 1, this.boost > 0 ? TUNING.landBoost : 1, this.dashing ? TUNING.dash : 1, this.gliding ? TUNING.glide : 1); }
 
   /** Quick Start: tiga detik pertama berlari sejak start atau bangkit. */
   get quick() { return this.body.passive === 'quick' && this.fresh > 0; }
@@ -103,6 +104,7 @@ export class Character {
     const active = this.stun <= 0;
     if (active && Math.hypot(command.x, command.z) > 0.2) this.fresh = Math.max(0, this.fresh - dt);
     this.sonic = Math.max(0, this.sonic - dt); this.sonicWait = Math.max(0, this.sonicWait - dt);
+    if (this.cheat?.power) { this.energy = 100; this.tired = false; this.charge(100); }
     this.#dash(dt, command, active);
     if (this.climbing) { this.#climb(dt, command); return; }
 
@@ -116,24 +118,26 @@ export class Character {
       if (this.sliding <= 0) this.#height(false);
     } else {
       const wish = active ? 1 : 0;
-      const accel = (this.grounded ? TUNING.groundAccel * this.body.accel * (this.quick ? 1.6 : 1) : TUNING.airAccel * this.body.air * (this.body.passive === 'smooth' ? 1.03 : 1)) * (active ? 1 : 0.25) * dt;
+      const accel = (this.grounded ? TUNING.groundAccel * (this.cheat?.speed ?? 1) * this.body.accel * (this.quick ? 1.6 : 1) : TUNING.airAccel * this.body.air * (this.body.passive === 'smooth' ? 1.03 : 1)) * (active ? 1 : 0.25) * dt;
       const dx = command.x * this.topSpeed * wish - v.x, dz = command.z * this.topSpeed * wish - v.z;
       const gap = Math.hypot(dx, dz);
       if (gap > 0) { const k = Math.min(1, accel / gap); v.x += dx * k; v.z += dz * k; }
       if (active && Math.hypot(command.x, command.z) > 0.15) this.facing = turn(this.facing, Math.atan2(command.x, command.z), dt * 13);
-      if (active && this.slideBuffer > 0 && this.grounded && Math.hypot(v.x, v.z) > 2) {
+      if (active && !this.cheat?.fly && this.slideBuffer > 0 && this.grounded && Math.hypot(v.x, v.z) > 2) {
         this.slideBuffer = 0; this.sliding = TUNING.slideTime;
         this.#height(true);
         this.events.push('slide');
       }
     }
 
-    if (active && this.jumpBuffer > 0) {
+    const fly = this.cheat?.fly;
+    if (fly) this.#hover(dt, command);
+    else if (active && this.jumpBuffer > 0) {
       const first = this.jumps === 0 && (this.grounded || this.air < TUNING.coyote);
       const canStand = this.sliding <= 0 || this.#headroom();
       if (canStand && (first || this.jumps < 2)) {
         if (this.sliding > 0) { this.sliding = 0; this.#height(false); }
-        v.y = (first ? TUNING.jump : TUNING.doubleJump) * this.body.jump * (this.body.passive === 'leap' ? 1.02 : 1);
+        v.y = (first ? TUNING.jump : TUNING.doubleJump) * this.body.jump * (this.body.passive === 'leap' ? 1.02 : 1) * (this.cheat?.jump ? 1.7 : 1);
         this.jumps = first ? 1 : 2;
         if (!first) this.flip = 1;
         this.jumpBuffer = 0; this.grounded = false; this.air = TUNING.coyote;
@@ -141,8 +145,8 @@ export class Character {
         this.events.push(first ? 'jump' : 'double');
       }
     }
-    if (!command.jumpHeld && v.y > 5 && this.jumps === 1 && active) v.y -= 40 * dt; // ketuk pendek = lompat pendek
-    v.y = Math.max(-32, v.y - TUNING.gravity * dt);
+    if (!fly && !command.jumpHeld && v.y > 5 && this.jumps === 1 && active) v.y -= 40 * dt; // ketuk pendek = lompat pendek
+    if (!fly) v.y = Math.max(-32, v.y - TUNING.gravity * dt);
 
     // Ikut bergerak bersama pijakan
     const carry = this.grounded && this.ground?.carry ? this.ground.carry(dt) : null;
@@ -175,14 +179,14 @@ export class Character {
       }
     } else this.ground = null;
     if (!this.grounded && was && this.jumps === 0) this.air = 0;
-    if (active && this.sliding <= 0) this.#grabWall(wanted, moved);
+    if (active && !fly && this.sliding <= 0) this.#grabWall(wanted, moved);
     // Menabrak tembok menghentikan laju ke arah tembok
     if (!carry) {
       const ratio = Math.hypot(moved.x, moved.z) / Math.max(1e-4, Math.hypot(wanted.x, wanted.z));
       if (ratio < 0.5 && this.sliding <= 0) { v.x *= 0.8; v.z *= 0.8; }
     }
 
-    if (this.safe <= 0 && this.fury <= 0) {
+    if (this.safe <= 0 && this.fury <= 0 && !this.cheat?.god) {
       const hazard = this.physics.hazardAt(this.collider.translation(), this.collider.shape);
       if (hazard) this.#knock(hazard.push(this.position));
     }
@@ -199,6 +203,13 @@ export class Character {
   }
 
   takeEvents() { const e = this.events; this.events = []; return e; }
+
+  /** Terbang: tahan Lompat untuk naik, ketuk Luncur untuk turun, lepas untuk melayang. */
+  #hover(dt, command) {
+    this.sink = command.slide ? 0.5 : Math.max(0, (this.sink ?? 0) - dt);
+    this.velocity.y = command.jumpHeld ? 10 : this.sink > 0 ? -11 : 0;
+    this.jumpBuffer = 0; this.jumps = 2;
+  }
 
   #knock(push) {
     this.velocity.set(push.x, push.y, push.z);

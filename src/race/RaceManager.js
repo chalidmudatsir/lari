@@ -27,7 +27,7 @@ export class RaceManager {
       character.reset(r.slot, start.yaw);
       return r;
     });
-    this.player = this.runners[0];
+    this.player = this.runners[0]; this.frozen = false; this.apart = false;
     this.time = 0; this.closing = null; this.lastHint = -9; this.placed = [];
     this.world.reset();
     for (const c of course.checkpoints) for (const f of c.flags) f.scale.setScalar(1);
@@ -43,7 +43,8 @@ export class RaceManager {
     const still = { x: 0, z: 0, jump: false, jumpHeld: true, slide: false, dash: false, dashTap: false };
     for (const r of this.runners) {
       let command = still;
-      if (live && r.time === null && !r.retired) command = r.bot || r.driver ? r.driver.update(dt, this.world.time) : playerCommand;
+      if (r.bot && this.frozen && r.time === null) command = still;
+      else if (live && r.time === null && !r.retired) command = r.bot || r.driver ? r.driver.update(dt, this.world.time) : playerCommand;
       else if (live && r.time !== null && this.time - r.time < r.coast) command = { ...still, x: Math.sin(this.world.course.finish.yaw), z: Math.cos(this.world.course.finish.yaw) };
       if (remoteTick(r, this.time)) { r.character.update(dt); continue; }
       if (r.bot) r.character.power = r.pace * (1 + THREE.MathUtils.clamp((this.player.tracker.progress - r.tracker.progress) * 0.9, -0.07, 0.07));
@@ -61,7 +62,7 @@ export class RaceManager {
     }
     if (!live) return;
     this.time += dt;
-    for (const r of this.runners) if (r.time === null && !r.retired) { if (r.remote) r.tracker.update(r.character.position); else this.#referee(r, dt); }
+    for (const r of this.runners) if (r.time === null && !r.retired) { if (r.remote) this.#follow(r); else this.#referee(r, dt); }
     this.#rank();
     if (this.closing !== null && this.runners.some((r) => r.time === null && !r.retired)) {
       this.closing = Math.max(0, this.closing - dt);
@@ -69,13 +70,40 @@ export class RaceManager {
     }
   }
 
+  /** Tandai pelari yang memakai cheat. Saat online ia ditaruh di luar peringkat dan tidak memulai hitungan mundur. */
+  flag(r) {
+    if (r.cheat) return;
+    r.cheat = true; r.character.cheating = true;
+    if (this.apart && this.closing !== null && this.placed.every((x) => x.cheat)) this.closing = null;
+    this.events.cheat?.(r); this.#rank();
+  }
+
+  /** Pindahkan pelari `ahead` meter dari sebuah garis. */
+  teleport(r, { p, yaw }, ahead) {
+    const at = p.clone().add({ x: Math.sin(yaw) * ahead, y: 0.6, z: Math.cos(yaw) * ahead });
+    r.character.spawn(at, yaw); r.tracker.locate(at); r.tracker.update(at);
+    return at;
+  }
+
+  #follow(r) {
+    const c = r.character;
+    if (c.cheating) this.flag(r);
+    if (c.position.distanceToSquared(r.at ?? c.position) > 100) r.tracker.locate(c.position);
+    (r.at ??= new THREE.Vector3()).copy(c.position);
+    r.tracker.update(c.position);
+  }
+
+  /** Hitungan mundur dimulai pelari pertama yang finis, kecuali ia di luar peringkat. */
+  #startClosing(r) { if (this.closing !== null || (this.apart && r.cheat)) return false; this.closing = CLOSING_TIME; return true; }
+
   /** Kabar finis dari HP lain. */
   finishRemote(id, seconds) {
     const r = this.runners.find((x) => x.id === id && x.remote);
     if (!r || r.time !== null || !['racing', 'finished'].includes(this.state)) return;
     r.time = seconds; r.retired = false; r.gone = false; r.character.root.visible = true; r.tracker.progress = 1; r.coast = 0; r.character.celebrating = true;
     this.placed.push(r); this.placed.sort((a, b) => a.time - b.time);
-    if (this.closing === null) { this.closing = CLOSING_TIME; this.events.closing(r.name, CLOSING_TIME); }
+    if (r.character.cheating) this.flag(r);
+    if (this.#startClosing(r)) this.events.closing(r.name, CLOSING_TIME);
     this.#rank();
   }
   /** Pelari lain keluar dari room di tengah balapan. */
@@ -107,7 +135,7 @@ export class RaceManager {
       this.placed.push(r); this.placed.sort((a, b) => a.time - b.time);
       c.celebrating = true;
       this.events.done?.(r);
-      if (this.closing === null) { this.closing = CLOSING_TIME; if (!mine) this.events.closing(r.name, CLOSING_TIME); }
+      if (this.#startClosing(r) && !mine) this.events.closing(r.name, CLOSING_TIME);
       if (mine) { this.state = 'finished'; this.#rank(); this.events.finish(r, this.order); }
     }
   }
@@ -123,7 +151,8 @@ export class RaceManager {
 
   #rank() {
     const open = this.runners.filter((r) => r.time === null).sort((a, b) => a.retired - b.retired || b.tracker.progress - a.tracker.progress);
-    this.order = [...this.placed, ...open];
+    const all = [...this.placed, ...open];
+    this.order = this.apart ? [...all.filter((r) => !r.cheat), ...all.filter((r) => r.cheat)] : all;
   }
 
   /** Pelari saling dorong ringan, tidak bisa saling tembus. */
@@ -140,6 +169,6 @@ export class RaceManager {
   /** Sudah melewati garis di titik ini? (selebar jalan, paling jauh 9 m setelahnya) */
   #inside({ p, yaw }, c) {
     local.subVectors(c.position, p).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -yaw);
-    return local.z > 0 && local.z < 12 && Math.abs(local.x) < this.world.course.half + 1.5 && Math.abs(local.y) < 6;
+    return local.z > 0 && local.z < 12 && Math.abs(local.x) < this.world.course.half + 1.5 && Math.abs(local.y) < (c.cheat?.fly ? 90 : 6);
   }
 }

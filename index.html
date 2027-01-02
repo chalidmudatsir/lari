@@ -119,7 +119,7 @@
   <button id="fury" class="pad" aria-label="Fury"><span>Fury<kbd class="fine">E</kbd></span></button>
   <div class="top">
     <div class="standing"><div id="place"><b>1</b><span>/8</span></div><div id="timer">0:00.00</div></div>
-    <div class="side"><button id="pauseButton">Jeda</button><div id="closing" hidden></div></div>
+    <div class="side"><button id="pauseButton">Jeda</button><button id="cheatButton" hidden>Cheat</button><div id="closing" hidden></div></div>
   </div>
   <div id="energy" class="fine"><i></i></div>
   <ol id="order"></ol>
@@ -130,6 +130,16 @@
 
 <section id="pause" class="screen" hidden>
   <div class="card"><h2>Jeda</h2><p id="pauseNote"></p><button id="resume" class="primary">Lanjut</button><div class="row"><button id="restart">Ulang balapan</button><button id="toRoom">Ke room</button></div></div>
+</section>
+
+<section id="cheat" class="screen" hidden>
+  <div class="card">
+    <div class="between"><h2>Cheat GM</h2><button id="closeCheat" class="primary">Lanjut</button></div>
+    <div id="cheatSpeed" class="grid"></div>
+    <div id="cheatSwitch" class="grid"></div>
+    <div id="cheatJump" class="grid"></div>
+    <p id="cheatNote"></p>
+  </div>
 </section>
 
 <section id="result" class="screen" hidden>

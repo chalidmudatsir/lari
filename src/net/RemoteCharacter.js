@@ -7,7 +7,7 @@ const DELAY = 0.24; // tampil sedikit di belakang supaya gerakannya mulus walau 
 
 /** Posisi pelari sebagai teks pendek: waktu, x, y, z, arah, gerakan, tanda. */
 export function encode(c, time) {
-  const flags = (c.dashing ? 1 : 0) | (c.fury > 0 ? 2 : 0) | (c.grounded ? 4 : 0) | (c.safe > 0 && c.blink ? 8 : 0);
+  const flags = (c.dashing ? 1 : 0) | (c.fury > 0 ? 2 : 0) | (c.grounded ? 4 : 0) | (c.safe > 0 && c.blink ? 8 : 0) | (c.cheating ? 16 : 0);
   return [time * 1000, c.position.x * 100, c.position.y * 100, c.position.z * 100, c.facing * 100, Math.max(0, MOVES.indexOf(c.animator.state ?? c.animator.name ?? 'idle')), flags].map(Math.round).join(',');
 }
 
@@ -25,6 +25,7 @@ export class RemoteCharacter {
   receive(text) {
     const [t, x, y, z, yaw, move, flags] = String(text).split(',').map(Number), list = this.samples;
     if (![t, x, y, z, yaw, move, flags].every(Number.isFinite)) return;
+    if (flags & 16) this.cheating = true;
     const s = { t: t / 1000, p: new THREE.Vector3(x / 100, y / 100, z / 100), yaw: yaw / 100, move: MOVES[move] ?? 'run', flags };
     if (list.length && s.t <= list.at(-1).t) return;
     list.push(s); if (list.length > 12) list.shift();

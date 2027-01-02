@@ -145,3 +145,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
   #result, #pause, #settings { padding-top: 6px; padding-bottom: 8px; } #result h2, #pause h2, #settings h2 { font-size: 22px; } #ranking { gap: 2px; } #ranking li { padding: 0 9px; font-size: 13px; line-height: 1.35; } .field { min-height: 44px; }
   .tale { padding: 12px 18px; gap: 8px; } .tale h2 { font-size: 24px; } .tale p { font-size: 15px; }
 }
+
+/* Cheat khusus admin */
+.side { position: relative; } #cheatButton { position: absolute; right: calc(100% + 8px); top: 0; pointer-events: auto; min-height: 44px; padding: 4px 14px; background: #5a2a9e; } #cheatButton.used { background: #e2313f; }
+#cheat { display: grid; place-items: center; background: #0d2f5c80; z-index: 4; } #cheat .card { width: min(560px, 100%); } #cheat .between { display: flex; justify-content: space-between; align-items: center; } #cheat h2 { margin: 0; font-size: 24px; color: var(--gold); } #cheat .between .primary { min-height: 42px; margin: 0; padding-inline: 22px; }
+#cheat .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 7px; } #cheatJump { grid-template-columns: repeat(3, 1fr) !important; } #cheat .grid button { min-height: 44px; padding: 4px 8px; font-size: 15px; line-height: 1.15; } #cheat [aria-pressed=true] { background: var(--gold); color: #5a1f0c; } #cheatJump button { background: #5a2a9e; }

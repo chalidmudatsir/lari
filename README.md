@@ -1,6 +1,6 @@
 # RUNIVERSE
 
-Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 1.0: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
+Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 1.1: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
 
 ## Menjalankan
 
@@ -44,6 +44,8 @@ Admin ditentukan oleh alamat Gmail. Alamatnya ada di dua tempat dan harus sama: 
 Akun di `ADMIN_EMAILS` memilih di layar judul: **Masuk sebagai admin** atau **Masuk sebagai pemain**. Pilihannya juga bisa diganti di menu Akun. Sebagai pemain, panel, karakter gratis, dan badge GM semuanya hilang.
 
 Tombol perisai di lobi membuka panel dengan tab Pemain (edit nama, level, poin, koin, permata, karakter, badge MOD, ban, hapus dari peringkat), Toko, Karakter, Arena, Bot, Umum, Room, dan Akunku.
+
+Saat balapan, mode admin juga punya tombol **Cheat** (`src/race/Cheats.js`), termasuk di Balap Peringkat: kecepatan, terbang, lompat tinggi, kebal, Fury penuh, bekukan bot, dan pindah tempat. Begitu dipakai, balapan itu tidak dihitung. Di room online hanya tuan room yang bisa memakainya; pemain lain diberi tahu dan pemakainya finis di luar peringkat.
 
 Nama, harga, label, barang tambahan, dan daftar bot tersimpan di `content` sebagai satu teks dan dibaca semua pemain (`src/backend/Content.js`). Nilai bawaan tetap ada di kode, jadi karakter, barang, atau arena yang ditambahkan ke kode otomatis muncul di panel. Barang tambahan memakai bentuk yang sudah ada dengan warna lain.
 

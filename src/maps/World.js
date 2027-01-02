@@ -60,6 +60,8 @@ export class World {
 export class Tracker {
   constructor(course) { this.course = course; this.index = 0; this.progress = 0; this.yaw = 0; this.ground = 0; }
   reset() { this.index = 0; this.progress = 0; }
+  /** Cari ulang di seluruh lintasan, setelah pelari dipindahkan jauh. */
+  locate(position) { let best = Infinity; this.course.path.forEach(({ p }, i) => { const d = p.distanceToSquared(position); if (d < best) { best = d; this.index = i; } }); }
 
   update(position) {
     const { path, length } = this.course;
