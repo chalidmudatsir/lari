@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#3d1b8a">
 <title>RUNIVERSE</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RUNIVERSE">
+<script>addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.installPrompt = e; });</script>
 <meta name="claude:search" content="RUNIVERSE is a playable third-person 3D obstacle race through a royal castle, a candy kingdom, a giant beanstalk and a forest. A player lobby has a shop, bag, runner picker, daily quests, records and account page; then up to eight anime chibi runners, friends online or bots, line up in a match room and then jump, double jump and slide past spinning arms, swinging pumpkins, moving and falling platforms to reach a castle gate first. Works with keyboard and mouse or a touch joystick, in Indonesian. Also called a parkour, platformer or fairy-tale running game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,700;1,800&family=Nunito:wght@700;900&display=swap">
 <link rel="stylesheet" href="./src/ui/style.css">
@@ -46,6 +54,7 @@
     <button id="enter" class="primary">Masuk lobi</button>
     <button id="openSettings">Pengaturan</button>
   </div>
+  <button id="install" class="install" hidden>Pasang aplikasi</button>
 </main>
 
 <main id="home" class="screen" hidden>
@@ -157,6 +166,8 @@
     <label class="field">Kualitas grafis <select id="quality"><option value="auto">Otomatis</option><option value="low">Ringan (tanpa efek)</option><option value="medium">Sedang (bloom)</option><option value="high">Tinggi (semua efek)</option></select></label>
     <label class="field">Suara dan musik <input id="sound" type="checkbox"></label>
     <label class="field">Kepekaan kamera <input id="sensitivity" type="range" min="0.4" max="2" step="0.1"></label>
+    <button id="installToo" class="install" hidden>Pasang sebagai aplikasi</button>
+    <p id="installNote" role="status" hidden></p>
     <button id="closeSettings" class="primary">Selesai</button>
   </div>
 </section>

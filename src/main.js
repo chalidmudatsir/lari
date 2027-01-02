@@ -1,3 +1,4 @@
+import { backButton, pwa } from './pwa.js';
 import * as THREE from 'three';
 import { Engine } from './engine/Engine.js';
 import { Input } from './engine/Input.js';
@@ -50,7 +51,7 @@ async function boot() {
   const call = (name) => (...args) => game?.[name](...args);
   const act = (...names) => Object.fromEntries(names.map((name) => [name, call(name)]));
   const ui = new UI({
-    ...act('home', 'enter', 'enterAsAdmin', 'cheats', 'useCheat', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
+    ...act('home', 'enter', 'enterAsAdmin', 'install', 'cheats', 'useCheat', 'signIn', 'leaveRace', 'again', 'race', 'pause', 'resume'), skip: () => ui.endStory?.(),
     setting: (name, value) => { storage.setSetting(name, value); game?.apply(name, value); },
   }, settings);
   const hub = new Hub({ ...act('home', 'open', 'back', 'tab', 'pick', 'buy', 'wear', 'hero', 'focusHero', 'pickHero', 'showHero', 'buyHero', 'upgrade', 'costume', 'enterAdmin', 'claim', 'draft', 'enterRoom', 'seat', 'ready', 'emote', 'copyCode', 'restore', 'wipe', 'queue', 'slide', 'turn', 'claimEvent', 'claimCalendar', 'readMail', 'exchange', 'copyCard', 'addFriend', 'dropFriend', 'chase', 'signIn', 'signOut', 'keep', 'hostRoom', 'joinRoom', 'refreshRooms', 'share', 'privacy', 'cheat', 'person', 'giftSign', 'gift', 'block', 'unrank', 'announce', 'configure', 'dissolve', 'adminLoad', 'copyRules', 'recheck', 'rename', 'cardShop', 'buyCard', 'switchRole', 'savePerson', 'setTier', 'setMod', 'banDays', 'ban', 'unban', 'edit', 'setLabel', 'saveEdit', 'resetEdit', 'toggleSale', 'newBase', 'newTone', 'saveNew', 'addBot', 'removeBot', 'botHero'), settings: () => ui.settings(true), map: (step) => game?.map(Number(step)) });
@@ -549,6 +550,16 @@ async function boot() {
       if (kind === 'admin') this.adminLoad();
       if (kind === 'records' && storage.account) online.readBoard().then((fresh) => { if (fresh && this.kind === 'records') this._refresh(); }).catch((e) => console.warn(e));
     },
+    install() { return install(); },
+    /** Tombol Kembali Android di aplikasi terpasang. */
+    stepBack() {
+      const box = document.getElementById('settings');
+      if (!box.hidden) { ui.settings(false); return true; }
+      if (this.place === 'menu') return false;
+      if (this.busy) return true;
+      if (this.place === 'race') { if (engine.paused || this.held) this.resume(); else if (race.state === 'finished') this.leaveRace(); else this.pause(); } else if (this.place === 'panel') this.back(); else if (this.place === 'room') this.home(); else if (this.place === 'home') this.menu();
+      return true;
+    },
     back() { if (this.choice) { this.keep('account'); return; } if (this.from === 'room') { if (net) this.netRoom(); else this.room(); } else this.home(); },
     tab(name) { this.view = name; if (this.kind === 'admin') { this.editing = null; this.picked = null; plaza.dress(playerLook(), false); this.adminNote = ''; this.chosen = null; this.sure = false; this.adminLoad(); } if (this.kind === 'shop' && this.focus) { this.focus = null; plaza.dress(playerLook(), false); } if (this.picked) { this.picked = null; plaza.dress(playerLook(), false); } plaza.face(name === 'back'); this._panel(); },
 
@@ -972,6 +983,8 @@ async function boot() {
   engine.covered = () => game.place === 'menu';
   engine.start();
   ui.google({ show: online.configured, name: '', busy: true });
+  const install = pwa({ show: (on) => ui.installable(on), tell: (text) => ui.installHelp(text) });
+  backButton(() => game.stepBack());
   online.start(onUser, { config: () => game._config(), gift: (gift) => game._gift(gift), content: (data) => game._content(data) });
   game._config();
   window.RUNIVERSE = { engine, get world() { return world; }, get physics() { return physics; }, camera, race, input, game, lobby, plaza, storage, ui, assets, photos, online, get net() { return net; } };

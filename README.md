@@ -1,6 +1,6 @@
 # RUNIVERSE
 
-Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 1.1: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
+Balap lari fantasi 3D di browser, untuk PC dan HP. Versi 1.2: login Google, balapan online sampai delapan orang, lobi pemain, toko, tas, misi, peringkat, teman lewat kode kartu, room pertandingan, tiga karakter gratis, empat karakter toko, dan enam karakter premium dengan level, skill pasif, upgrade, kostum, dan mastery, lawan bot, dan empat arena: Istana Bintang, Kerajaan Permen, Pohon Kacang Raksasa, dan Hutan Lentera.
 
 ## Menjalankan
 
@@ -28,6 +28,10 @@ npm run dev
 
 - **GitHub Pages:** push ke branch `main`, lalu di Settings > Pages pilih sumber "GitHub Actions". Alurnya ada di `.github/workflows/deploy.yml`.
 - **Cloudflare Pages:** perintah build `npm run build`, folder keluaran `dist`.
+
+## Dipasang sebagai aplikasi
+
+Situsnya adalah PWA: di Android, tombol **Pasang aplikasi** memasangnya lewat Chrome dan gim terbuka layar penuh mendatar. Berkasnya: `public/manifest.webmanifest`, `public/sw.js`, `public/icons/` (dibuat `tools/build_icons.py`), dan `src/pwa.js`. Halaman selalu diambil dari internet dulu, jadi versi baru langsung terpakai. Setelah terpasang, semua arena disimpan di HP supaya lawan bot tetap bisa dimainkan tanpa internet.
 
 ## Login Google dan main online
 

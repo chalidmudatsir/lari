@@ -10,6 +10,7 @@ export class UI {
       enter: 'enter', asAdmin: 'enterAsAdmin', skipStory: 'skip', resume: 'resume', restart: 'race', toRoom: 'leaveRace', again: 'again', resultRoom: 'leaveRace', pauseButton: 'pause', cheatButton: 'cheats', closeCheat: 'resume', google: 'signIn',
     })) $(id).addEventListener('click', () => actions[action]());
     $('cheat').addEventListener('click', (e) => { const key = e.target.closest('[data-cheat]')?.dataset.cheat; if (key) actions.useCheat(key); });
+    for (const id of ['install', 'installToo']) $(id).addEventListener('click', actions.install);
     $('openSettings').addEventListener('click', () => this.settings(true));
     $('closeSettings').addEventListener('click', () => this.settings(false));
     this.fill(settings);
@@ -19,7 +20,10 @@ export class UI {
   }
 
   fill(settings) { $('quality').value = settings.quality; $('sound').checked = !settings.muted; $('sensitivity').value = settings.sensitivity; }
-  settings(open) { $('settings').hidden = !open; if (open) $('closeSettings').focus({ preventScroll: true }); }
+  /** Tombol pasang aplikasi dan petunjuknya. */
+  installable(on) { $('install').hidden = $('installToo').hidden = !on; }
+  installHelp(text) { this.settings(true); $('installNote').hidden = false; $('installNote').textContent = text; }
+  settings(open) { if (!open) $('installNote').hidden = true; $('settings').hidden = !open; if (open) $('closeSettings').focus({ preventScroll: true }); }
 
   show(name) {
     for (const s of this.screens) $(s).hidden = s !== name && !(s === 'hud' && name === 'pause');

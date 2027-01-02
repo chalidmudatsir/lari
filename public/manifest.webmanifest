@@ -1,0 +1,26 @@
+{
+  "id": "runiverse",
+  "name": "RUNIVERSE",
+  "short_name": "RUNIVERSE",
+  "description": "Balap lari fantasi 3D. Lompat, meluncur, dan jadilah yang pertama sampai, sendirian atau bareng teman.",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#3d1b8a",
+  "theme_color": "#3d1b8a",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "icons/shot-lobby.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Lobi pemain" },
+    { "src": "icons/shot-race.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Balapan delapan pelari" },
+    { "src": "icons/shot-title.jpg", "sizes": "720x1280", "type": "image/jpeg", "form_factor": "narrow", "label": "Layar pembuka" }
+  ]
+}

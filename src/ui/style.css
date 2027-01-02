@@ -150,3 +150,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .side { position: relative; } #cheatButton { position: absolute; right: calc(100% + 8px); top: 0; pointer-events: auto; min-height: 44px; padding: 4px 14px; background: #5a2a9e; } #cheatButton.used { background: #e2313f; }
 #cheat { display: grid; place-items: center; background: #0d2f5c80; z-index: 4; } #cheat .card { width: min(560px, 100%); } #cheat .between { display: flex; justify-content: space-between; align-items: center; } #cheat h2 { margin: 0; font-size: 24px; color: var(--gold); } #cheat .between .primary { min-height: 42px; margin: 0; padding-inline: 22px; }
 #cheat .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 7px; } #cheatJump { grid-template-columns: repeat(3, 1fr) !important; } #cheat .grid button { min-height: 44px; padding: 4px 8px; font-size: 15px; line-height: 1.15; } #cheat [aria-pressed=true] { background: var(--gold); color: #5a1f0c; } #cheatJump button { background: #5a2a9e; }
+
+/* Pasang sebagai aplikasi */
+.install { background: #2fa866; } #install { width: min(380px, 100%); margin-top: -8px; } #installNote { color: #ffe9a8; }
+@media (min-aspect-ratio: 1/1) { #install { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: calc(16px + env(safe-area-inset-right)); width: auto; margin: 0; min-height: 44px; padding-inline: 20px; } }
